@@ -133,7 +133,7 @@
 - **gdk-pixbuf 是 GTK 的既有依赖**：不新增运行时库；`Gdk.Pixbuf.get_formats()` 在运行时枚举系统实际可用的加载器，PNG/JPEG/GIF/BMP/WebP/TIFF/ICO 等格式的可用性随发行版加载器而定，行为可解释。
 - **glycin 解决的是"不可信输入的沙箱解码"**：需要子进程、协议、Rust 组件与打包配合。ImageP 处理的是用户主动打开的本地文件，v0.1 接受与所有 GTK 图片应用同级的信任模型；未来可在不改变 `ImageLoader` 契约的前提下替换后端。
 - **libvips 解决的是"超大图低内存"**：其价值在分块与金字塔，代价是重量级依赖与复杂的状态管理。ImageP 明确以单张全分辨率纹理为内存模型（NFR-04），不为极端尺寸引入第二套渲染架构。
-- **实现简单**：`Gdk.Pixbuf.from_file` 在工作线程执行、`Gdk.Texture.for_pixbuf` 回主线程，配合 `GCancellable` 即可满足"切换取消、UI 不阻塞"的要求。
+- **实现简单**：`Gdk.Pixbuf.from_file` 在工作线程执行，主线程用 `Gdk.MemoryTexture` 包装像素为 `Gdk.Texture`（`for_pixbuf` 自 GTK 4.20 起弃用），配合 `GCancellable` 即可满足"切换取消、UI 不阻塞"的要求。
 
 ### 4.3 为何用代码构建 UI，而非 Blueprint / `.ui`
 
@@ -159,7 +159,7 @@
 | 超大图内存 | 单纹理可能超出内存预算 | NFR-04 允许失败并 toast；不引入分块 |
 | 单线程串行解码 | 切换时新图需等待旧解码结束 | 取消结果丢弃；等待上限为一次解码；v0.1 接受 |
 | Vala `async` + 手动线程 | 恢复上下文/取消标志易出错 | 以代号（generation）+ `Cancellable` 双检查；编写取消路径单元测试 |
-| `Gdk.Texture.for_pixbuf` 无头行为 | 单元测试可能触碰显示依赖 | 测试只覆盖 `ImageLoader` 的**错误路径**（不创建纹理），符合决策表 |
+| `Gdk.MemoryTexture` 主线程构造 | 单元测试可能触碰显示依赖 | 测试只覆盖 `ImageLoader` 的**错误路径**（不创建纹理），符合决策表 |
 | 快捷键帮助控件 | libadwaita 版本差异可能导致 `Adw.ShortcutsDialog` 不可用 | 以行为验收（FR-14），实现可用任意应用内对话框 |
 | 图标/metainfo 校验 | 打包元数据格式错误 | 使用 `appstreamcli validate` 与 desktop 文件校验作为发布前检查 |
 

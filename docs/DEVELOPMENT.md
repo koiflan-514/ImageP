@@ -380,7 +380,7 @@ vala-lint 是可选检查工具；未安装不影响构建与测试。安装方�
 ```text
 ImageP/
 ├── meson.build                     # 顶层构建定义
-├── meson.options                   # 可选构建选项（如有）
+├── meson_options.txt               # 可选构建选项（如有）
 ├── README.md
 ├── src/
 │   ├── meson.build

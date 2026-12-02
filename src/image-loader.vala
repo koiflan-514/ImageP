@@ -75,10 +75,62 @@ public class LoadResult : GLib.Object {
 /**
  * 异步图片加载器。
  *
- * v0.1 开发第一阶段只提供可编译骨架：公开签名已按契约定义，解码、
- * 取消与元数据读取由后续阶段实现。
+ * 每个实例内部串行解码：同一时刻至多一个工作线程持有解码锁。新请求会取消
+ * 旧请求并使其代号失效；旧解码即使完成也会被丢弃。工作线程只执行 gdk-pixbuf
+ * 解码与文件信息读取，纹理创建在主线程完成。
  */
 public class ImageLoader : GLib.Object {
+
+    /** 请求的源文件、取消状态与解码产物。 */
+    private class Request : GLib.Object {
+        /* 请求状态只由同一文件内的 ImageLoader 读写；嵌套类型不对外可见。 */
+        internal uint generation;
+        internal GLib.File file;
+        internal GLib.Cancellable? caller_cancellable;
+        internal GLib.Cancellable internal_cancellable;
+
+        internal Gdk.Pixbuf? pixbuf;
+        internal string format_name;
+        internal int width;
+        internal int height;
+        internal int64 file_size;
+        internal int error_code;
+        internal string error_message;
+
+        public Request (uint generation, GLib.File file,
+                        GLib.Cancellable? caller_cancellable) {
+            this.generation = generation;
+            this.file = file;
+            this.caller_cancellable = caller_cancellable;
+            this.internal_cancellable = new GLib.Cancellable ();
+            this.pixbuf = null;
+            this.format_name = "";
+            this.width = 0;
+            this.height = 0;
+            this.file_size = 0;
+            this.error_code = -1;
+            this.error_message = "";
+        }
+
+        public bool is_cancelled () {
+            if (this.internal_cancellable.is_cancelled ()) {
+                return true;
+            }
+
+            return this.caller_cancellable != null
+                && this.caller_cancellable.is_cancelled ();
+        }
+
+        public void fail (int code, string message) {
+            this.error_code = code;
+            this.error_message = message;
+        }
+    }
+
+    private uint generation_counter = 0;
+    private uint latest_generation = 0;
+    private ImageP.ImageLoader.Request? active_request = null;
+    private GLib.Thread<void*>? previous_thread = null;
 
     /**
      * 创建加载器。
@@ -90,61 +142,345 @@ public class ImageLoader : GLib.Object {
     /**
      * 异步解码图片，并在主线程交付结果。
      *
-     * 骨架阶段固定抛出 %ImageP.LoaderError.DECODE。
+     * 同步段只做取消检查与请求入队；格式探测、解码与文件大小读取在工作线程
+     * 完成；纹理创建与结果交付在主线程完成。非取消类错误在内部统一归一化为
+     * %ImageP.LoaderError；受 Vala async/GTask 机制影响，取消也可能以
+     * %GLib.IOError.CANCELLED 到达调用方。
      *
      * @param file 待解码的图片文件
      * @param cancellable 请求的取消令牌
      * @return 解码纹理与原始元数据
-     * @throws ImageP.LoaderError 解码尚未实现
+     * @throws ImageP.LoaderError IO、格式、解码失败
+     * @throws GLib.IOError 取消（Vala async 机制可能导致该形式）
      */
     public async ImageP.LoadResult load (GLib.File file,
                                          GLib.Cancellable? cancellable = null)
                                          throws ImageP.LoaderError {
         if (cancellable != null && cancellable.is_cancelled ()) {
+            throw new ImageP.LoaderError.CANCELLED ("load cancelled before start");
+        }
+
+        if (this.active_request != null) {
+            this.active_request.internal_cancellable.cancel ();
+        }
+
+        this.generation_counter++;
+        var request = new ImageP.ImageLoader.Request (
+            this.generation_counter, file, cancellable);
+        this.active_request = request;
+        this.latest_generation = request.generation;
+
+        SourceFunc callback = this.load.callback;
+        GLib.Thread<void*>? previous = this.previous_thread;
+        var thread = new GLib.Thread<void*> ("image-loader", () => {
+            // 等待上一请求的线程退出，保证同一实例至多一个解码线程。
+            if (previous != null) {
+                previous.join ();
+            }
+
+            this.decode_request (request);
+            GLib.Idle.add (() => {
+                callback ();
+                return false;
+            });
+            return null;
+        });
+        this.previous_thread = thread;
+
+        yield;
+
+        if (this.active_request == request) {
+            this.active_request = null;
+        }
+
+        if (request.is_cancelled () || request.generation != this.latest_generation) {
             throw new ImageP.LoaderError.CANCELLED ("load cancelled");
         }
 
-        // TODO: 工作线程探测格式并解码，主线程创建 Gdk.Texture。
-        throw new ImageP.LoaderError.DECODE ("not implemented");
+        if (request.error_code >= 0) {
+            if (request.error_code == ImageP.LoaderError.IO) {
+                throw new ImageP.LoaderError.IO ("%s", request.error_message);
+            }
+
+            if (request.error_code == ImageP.LoaderError.UNSUPPORTED_FORMAT) {
+                throw new ImageP.LoaderError.UNSUPPORTED_FORMAT ("%s", request.error_message);
+            }
+
+            if (request.error_code == ImageP.LoaderError.CANCELLED) {
+                throw new ImageP.LoaderError.CANCELLED ("%s", request.error_message);
+            }
+
+            throw new ImageP.LoaderError.DECODE ("%s", request.error_message);
+        }
+
+        if (request.pixbuf == null) {
+            throw new ImageP.LoaderError.DECODE ("decoder produced no pixels");
+        }
+
+        Gdk.Texture texture = ImageP.ImageLoader.texture_from_pixbuf (request.pixbuf);
+        request.pixbuf = null;
+
+        if (request.is_cancelled () || request.generation != this.latest_generation) {
+            throw new ImageP.LoaderError.CANCELLED ("load cancelled before delivery");
+        }
+
+        return new ImageP.LoadResult (texture, request.width, request.height,
+                                      request.format_name, request.file_size);
     }
 
     /**
      * 取消当前在途请求。
      *
-     * 骨架阶段没有在途请求，因此为空操作。
+     * 无在途请求时为空操作。取消采用“结果丢弃”语义，不会阻塞主线程。
      */
     public void cancel () {
-        // TODO: 取消在途解码并标记请求代号失效。
+        if (this.active_request != null) {
+            this.active_request.internal_cancellable.cancel ();
+            this.active_request = null;
+        }
+
+        this.latest_generation = 0;
     }
 
     /**
      * 运行时格式探测。
      *
-     * 骨架阶段始终返回 false；后续阶段委托 Gdk.Pixbuf.get_formats()。
+     * 扩展名或 MIME 与 Gdk.Pixbuf.get_formats() 的枚举结果匹配即视为受支持。
      *
      * @param file 待探测的文件
      * @return 是否受支持
      */
     public static bool is_supported (GLib.File file) {
-        return false;
+        string? name = file.get_basename ();
+        if (name == null) {
+            return false;
+        }
+
+        if (ImageP.ImageLoader.is_supported_name (name)) {
+            return true;
+        }
+
+        bool uncertain;
+        string content_type = GLib.ContentType.guess (name, null, out uncertain);
+        return ImageP.ImageLoader.is_supported_mime (content_type);
     }
 
     /**
      * 受支持 MIME 列表，用于文件对话框过滤器与拖放校验。
      *
-     * @return 受支持的 MIME 类型数组
+     * @return 去重后的受支持 MIME 类型数组
      */
     public static string[] supported_mime_types () {
-        return {
-            "image/png",
-            "image/jpeg",
-            "image/gif",
-            "image/bmp",
-            "image/webp",
-            "image/tiff",
-            "image/x-icon",
-            "image/vnd.microsoft.icon",
-        };
+        string[] result = {};
+        var formats = Gdk.Pixbuf.get_formats ();
+        foreach (unowned Gdk.PixbufFormat format in formats) {
+            if (format.is_disabled ()) {
+                continue;
+            }
+
+            foreach (unowned string candidate in format.get_mime_types ()) {
+                if (candidate == "") {
+                    continue;
+                }
+
+                if (!ImageP.ImageLoader.contains_mime (result, candidate)) {
+                    result += candidate;
+                }
+            }
+        }
+
+        return result;
+    }
+
+    private void decode_request (ImageP.ImageLoader.Request request) {
+        if (request.is_cancelled ()) {
+            request.fail (ImageP.LoaderError.CANCELLED, "load cancelled");
+            return;
+        }
+
+        string? path = request.file.get_path ();
+        if (path == null) {
+            request.fail (ImageP.LoaderError.IO, "file has no local path");
+            return;
+        }
+
+        GLib.FileInfo info;
+        try {
+            info = request.file.query_info (
+                "standard::size,standard::type,access::can-read",
+                GLib.FileQueryInfoFlags.NONE,
+                request.internal_cancellable);
+        } catch (GLib.Error e) {
+            request.fail (this.map_io_code (e, request), e.message);
+            return;
+        }
+
+        if (request.is_cancelled ()) {
+            request.fail (ImageP.LoaderError.CANCELLED, "load cancelled");
+            return;
+        }
+
+        if (info.get_file_type () != GLib.FileType.REGULAR) {
+            request.fail (ImageP.LoaderError.IO, "not a regular file");
+            return;
+        }
+
+        request.file_size = info.get_size ();
+
+        if (!info.get_attribute_boolean ("access::can-read")) {
+            request.fail (ImageP.LoaderError.IO, "file is not readable");
+            return;
+        }
+
+        int probed_width;
+        int probed_height;
+        unowned Gdk.PixbufFormat? format = Gdk.Pixbuf.get_file_info (
+            path, out probed_width, out probed_height);
+
+        if (request.is_cancelled ()) {
+            request.fail (ImageP.LoaderError.CANCELLED, "load cancelled");
+            return;
+        }
+
+        if (format == null) {
+            if (ImageP.ImageLoader.is_supported (request.file)) {
+                request.fail (ImageP.LoaderError.DECODE,
+                              "unrecognised or damaged image data");
+            } else {
+                request.fail (ImageP.LoaderError.UNSUPPORTED_FORMAT,
+                              "unsupported image format");
+            }
+            return;
+        }
+
+        request.format_name = format.get_name ();
+        request.width = probed_width;
+        request.height = probed_height;
+
+        Gdk.Pixbuf pixbuf;
+        try {
+            pixbuf = new Gdk.Pixbuf.from_file (path);
+        } catch (GLib.Error e) {
+            request.fail (this.map_decode_code (e, request), e.message);
+            return;
+        }
+
+        if (request.is_cancelled ()) {
+            request.fail (ImageP.LoaderError.CANCELLED, "load cancelled");
+            return;
+        }
+
+        request.pixbuf = pixbuf;
+        request.width = pixbuf.get_width ();
+        request.height = pixbuf.get_height ();
+    }
+
+    private int map_io_code (GLib.Error cause, ImageP.ImageLoader.Request request) {
+        if (request.is_cancelled () || cause is GLib.IOError.CANCELLED) {
+            return ImageP.LoaderError.CANCELLED;
+        }
+
+        return ImageP.LoaderError.IO;
+    }
+
+    private int map_decode_code (GLib.Error cause,
+                                 ImageP.ImageLoader.Request request) {
+        if (request.is_cancelled () || cause is GLib.IOError.CANCELLED) {
+            return ImageP.LoaderError.CANCELLED;
+        }
+
+        if (cause is GLib.IOError) {
+            return ImageP.LoaderError.IO;
+        }
+
+        return ImageP.LoaderError.DECODE;
+    }
+
+    /**
+     * 把像素包装为纹理，必须在主线程调用。
+     *
+     * Gdk.Texture.for_pixbuf() 自 GTK 4.20 起被弃用，这里使用等价的
+     * Gdk.MemoryTexture 构造以避免弃用警告。
+     */
+    private static Gdk.Texture texture_from_pixbuf (Gdk.Pixbuf pixbuf) {
+        Gdk.MemoryFormat format = pixbuf.get_has_alpha ()
+            ? Gdk.MemoryFormat.R8G8B8A8
+            : Gdk.MemoryFormat.R8G8B8;
+        unowned uint8[] pixels = pixbuf.get_pixels_with_length ();
+        var bytes = new GLib.Bytes (pixels);
+        return new Gdk.MemoryTexture (pixbuf.get_width (), pixbuf.get_height (),
+                                      format, bytes, pixbuf.get_rowstride ());
+    }
+
+    private static bool is_supported_name (string name) {
+        string? extension = ImageP.ImageLoader.extension_of (name);
+        if (extension == null) {
+            return false;
+        }
+
+        string folded = extension.casefold ();
+        var formats = Gdk.Pixbuf.get_formats ();
+        foreach (unowned Gdk.PixbufFormat format in formats) {
+            if (format.is_disabled ()) {
+                continue;
+            }
+
+            foreach (unowned string candidate in format.get_extensions ()) {
+                if (candidate.casefold () == folded) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool is_supported_mime (string content_type) {
+        if (content_type == "") {
+            return false;
+        }
+
+        string folded = content_type.casefold ();
+        var formats = Gdk.Pixbuf.get_formats ();
+        foreach (unowned Gdk.PixbufFormat format in formats) {
+            if (format.is_disabled ()) {
+                continue;
+            }
+
+            foreach (unowned string candidate in format.get_mime_types ()) {
+                if (candidate.casefold () == folded) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static bool contains_mime (string[] mime_types, string candidate) {
+        foreach (unowned string existing in mime_types) {
+            if (existing == candidate) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string? extension_of (string filename) {
+        for (int i = filename.length - 1; i >= 0; i--) {
+            if (filename[i] != '.') {
+                continue;
+            }
+
+            if (i == filename.length - 1) {
+                return null;
+            }
+
+            return filename.substring (i + 1);
+        }
+
+        return null;
     }
 }
 

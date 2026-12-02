@@ -34,7 +34,7 @@ meson test -C build test-image-loader
 ```
 
 测试文件为 `tests/test-image-list.vala` 与 `tests/test-image-loader.vala`，
-使用 GLib 测试框架。测试临时目录必须通过 `GLib.Dir.make_tmp ()` 创建，并在
+使用 GLib 测试框架。测试临时目录必须通过 `GLib.DirUtils.make_tmp ()` 创建，并在
 用例结束时递归删除；不得依赖仓库内的固定图片。
 
 ### 1.2 `ImageList` 用例
@@ -47,7 +47,7 @@ meson test -C build test-image-loader
 | L1-LIST-04 | 过滤非图片 | 目录含 `a.png`、`b.txt`、`c.pdf` | 列表只含 `a.png` |
 | L1-LIST-05 | 过滤隐藏文件 | 目录含 `a.png`、`.secret.png` | `.secret.png` 不在列表中 |
 | L1-LIST-06 | 过滤非普通文件 | 目录含 `a.png` 与子目录 `sub/` | 子目录不进入列表 |
-| L1-LIST-07 | 空目录 | 打开空目录 | `count == 0`，`current_index == -1`，`current_file == null`；不崩溃 |
+| L1-LIST-07 | 空目录 | 以空目录本身作为参数调用 `ImageList.open ()` | `count == 0`，`current_index == -1`，`current_file == null`；不崩溃 |
 | L1-LIST-08 | 单文件 | 目录仅含 `only.png` | `count == 1`；上一张/下一张均停留在索引 0 |
 | L1-LIST-09 | 循环：末张前进 | 3 张图，定位最后一张后调用 `next ()` | 返回 true，回到索引 0 |
 | L1-LIST-10 | 循环：首张后退 | 3 张图，定位第一张后调用 `previous ()` | 返回 true，到索引 2 |
@@ -56,6 +56,10 @@ meson test -C build test-image-loader
 
 说明：受支持格式由 `Gdk.Pixbuf.get_formats ()` 在运行时决定。测试应优先使用
 当前环境必然支持的 PNG，并以不可识别的 `.txt`、`.pdf` 作为过滤输入。
+
+`ImageList.open ()` 的参数是文件。L1-LIST-07 通过直接打开空目录本身验证：
+目录不是普通文件，因此不会触发“当前文件不在列表则插入”的逻辑，结果应为
+`count == 0`。
 
 `ImageList.open ()` 是异步方法（`async bool open (...)`）。测试可以用
 `GLib.MainLoop` 驱动，不初始化 GTK；自然排序与过滤也可直接通过纯函数
@@ -70,14 +74,18 @@ meson test -C build test-image-loader
 | L1-LOAD-02 | 不受支持的扩展名 | 加载 `note.txt`（内容任意） | 抛出 `ImageP.LoaderError.UNSUPPORTED_FORMAT` |
 | L1-LOAD-03 | 伪造扩展名的损坏数据 | 将随机字节写入 `broken.png` 并加载 | 抛出 `ImageP.LoaderError.DECODE`，进程不崩溃 |
 | L1-LOAD-04 | 空文件 | 加载 0 字节的 `empty.png` | 抛出 `ImageP.LoaderError.DECODE`，进程不崩溃 |
-| L1-LOAD-05 | 取消 | 在加载前取消 `GLib.Cancellable`，再调用加载 | 抛出 `ImageP.LoaderError.CANCELLED`；不发布纹理 |
+| L1-LOAD-05 | 取消 | 在加载前取消 `GLib.Cancellable`，再调用加载 | 抛出 `ImageP.LoaderError.CANCELLED` 或 `GLib.IOError.CANCELLED`；不发布纹理；调用方 `cancellable.is_cancelled ()` 仍为 true |
 | L1-LOAD-06 | 正常解码尺寸 | 程序生成 64×48 临时 PNG（`Gdk.Pixbuf` 保存），加载 | 返回 `ImageP.LoadResult`；`texture` 非空，`width == 64`，`height == 48` |
-| L1-LOAD-07 | 取消不误报 | 取消请求后捕获错误 | 错误类型为 `CANCELLED`，不得映射为 `DECODE` 或 `IO` |
+| L1-LOAD-07 | 取消不误报 | 取消请求后捕获错误，并检查调用方令牌 | 错误为取消（`ImageP.LoaderError.CANCELLED` 或 `GLib.IOError.CANCELLED`），不得映射为 `DECODE` 或 `UNSUPPORTED_FORMAT`；`cancellable.is_cancelled ()` 仍为 true |
 | L1-LOAD-08 | 重复加载 | 连续加载同一有效文件两次 | 两次均成功，无共享状态导致的崩溃或重复回调 |
 
-`ImageLoader.load ()` 的公开签名抛出 `ImageP.LoaderError`；测试应按错误域与
-错误码断言该域（`IO`、`UNSUPPORTED_FORMAT`、`DECODE`、`CANCELLED`），不得只
-检查错误文本。
+`ImageLoader.load ()` 的公开契约声明抛出 `ImageP.LoaderError`。除取消外，所有失败
+（IO、格式、解码）都必须归一化为 `ImageP.LoaderError`，不得抛出 `GLib.IOError`。
+取消是唯一例外：受 Vala async/GTask 机制影响，错误可能以
+`ImageP.LoaderError.CANCELLED` 或 `GLib.IOError.CANCELLED` 任一形式到达调用方，
+测试断言二者之一即可。所有错误都应按错误域与错误码断言，不得只检查错误文本。
+取消测试还必须断言调用方 `cancellable.is_cancelled ()` 仍为 true；加载器不得
+重置或替换调用方的取消令牌。
 
 生成临时 PNG 的示例（测试代码，不初始化 GTK）：
 

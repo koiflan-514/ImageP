@@ -8,19 +8,16 @@
 
 ## [Unreleased]
 
-### Added
+### Known Limitations
 
-- 暂无。
+- 捏合手势与物理按键路径（`Ctrl+O`、方向键、`F11`、`Esc` 等）尚未在
+  无按键注入工具的环境中自动验证，需在真实 Wayland 会话人工确认。
+- `src/window.vala`（约 855 行）与 `src/image-view.vala`（606 行）超过
+  NFR-07 建议的单文件 500 行；不影响功能，后续可按职责拆分。
+- 连续浏览多张 4K 图片时，RSS 在约 3 张后进入平台期（分配器保留了解码
+  缓冲），不随张数线性增长，但稳态高于 `4 × W × H` 的理论值。
 
-### Changed
-
-- 暂无。
-
-### Fixed
-
-- 暂无。
-
-## [0.1.0] - 待发布
+## [0.1.0] - 2026-12-01
 
 ImageP 首个公开版本。轻量、Wayland-only 的 GTK4 图片查看器。
 
@@ -41,14 +38,35 @@ ImageP 首个公开版本。轻量、Wayland-only 的 GTK4 图片查看器。
 - `1` 切到 100%，`0` / `F` 切到适应窗口，`F11` 进入全屏，
   `Esc` 退出全屏。
 - `F1` 显示快捷键帮助，`Ctrl+Q` 退出。
-- 后台工作线程解码（`Gdk.Pixbuf` → 主线程 `Gdk.Texture`），
+- 后台工作线程解码（`Gdk.Pixbuf`）；主线程用 `Gdk.MemoryTexture`
+  包装像素为 `Gdk.Texture`（不再使用已弃用的 `Gdk.Texture.for_pixbuf`）。
   使用 `GCancellable` 取消过期请求；仅当前图片纹理驻留内存。
 - 损坏文件、无法读取或不支持的格式以 Toast 提示，不崩溃。
 - 严格的 Wayland-only 启动守卫：非 Wayland 会话在 stderr 报错并以
   退出码 1 退出。
+- Meson 安装规则：可执行文件、desktop 文件、metainfo 与 SVG 图标安装到
+  标准 XDG 路径；desktop 与 appstream 元数据通过校验。
+- 可选性能计时标记：设置 `G_MESSAGES_DEBUG` 时向 stderr 输出
+  `startup: first frame` 与 `image ready`，供 `docs/TESTING.md` 的 L3
+  脚本测量。
 - 单元测试：`ImageList`（排序、过滤、导航边界）与 `ImageLoader`
-  （错误映射、取消、正常解码）。
+  （错误映射、取消、正常解码），共 20 个用例。
 - MIT 许可证。
+
+### Changed
+
+- 构建选项文件使用 `meson_options.txt`，保持对 meson 1.0 的兼容。
+- 文档中的纹理创建说明统一为 `Gdk.MemoryTexture`；`Gdk.Texture.for_pixbuf`
+  自 GTK 4.20 起已弃用。
+
+### Fixed
+
+- 快捷键统一绑定到 `win.*` / `app.*` action（`Gtk.NamedAction` +
+  `Gtk.ShortcutController`），不再依赖物理键码；空状态下导航与缩放为空操作。
+- 打开失败时保留上一次成功的列表、纹理与状态条；导航失败时按 SPEC
+  AC-04.8 保留旧纹理与像素元数据，仅文件名与 `i/N` 前进。
+- 取消请求的两种错误形式（`LoaderError.CANCELLED` 与
+  `GLib.IOError.CANCELLED`）均静默处理，不产生 Toast。
 
 [Unreleased]: https://github.com/imagep/ImageP/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/imagep/ImageP/releases/tag/v0.1.0

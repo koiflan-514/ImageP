@@ -401,8 +401,9 @@ try {
   `Gdk.Texture`，不得读写 UI 状态。
 - 允许在工作线程中使用 GIO 与 gdk-pixbuf：读取文件、解码 `Gdk.Pixbuf`、
   执行纯计算。
-- `Gdk.Texture` **必须**在主线程由 `Gdk.Pixbuf` 创建
-  （`Gdk.Texture.for_pixbuf (...)`），再交给 `ImageView`。
+- `Gdk.Texture` **必须**在主线程创建：工作线程只产出 `Gdk.Pixbuf`，由主线程用
+  `Gdk.MemoryTexture` 包装像素（`GLib.Bytes` + `rowstride` + `Gdk.MemoryFormat`），
+  再交给 `ImageView`。`Gdk.Texture.for_pixbuf` 自 GTK 4.20 起弃用，禁止使用。
 - 所有后台加载**必须**接受 `GLib.Cancellable`，并在每个可能阻塞的步骤后检查
   取消；切换图片或关闭窗口时**必须**取消在途请求。
 - 主线程**禁止**执行阻塞文件 IO 或解码；单次阻塞必须 < 16 ms。
@@ -425,9 +426,15 @@ private Gdk.Pixbuf decode_sync (GLib.File file, GLib.Cancellable cancellable)
     }
 }
 
-// 主线程：包装为 Texture 并更新 UI
+// 主线程：用 MemoryTexture 包装像素并更新 UI
 private void on_decoded (Gdk.Pixbuf pixbuf) {
-    var texture = Gdk.Texture.for_pixbuf (pixbuf);
+    // GLib.Bytes 复制像素，Pixbuf 释放后纹理数据仍然有效
+    var bytes = new GLib.Bytes (pixbuf.get_pixels ());
+    var format = pixbuf.has_alpha
+        ? Gdk.MemoryFormat.R8G8B8A8
+        : Gdk.MemoryFormat.R8G8B8;
+    var texture = new Gdk.MemoryTexture (pixbuf.width, pixbuf.height,
+                                         format, bytes, pixbuf.rowstride);
     this.image_view.texture = texture;
 }
 ```
@@ -436,7 +443,7 @@ private void on_decoded (Gdk.Pixbuf pixbuf) {
 // 错误：工作线程直接创建 GTK 控件与纹理
 private void decode_in_worker () {
     var image = new Gtk.Image ();                    // 禁止
-    var texture = Gdk.Texture.for_pixbuf (pixbuf);   // 禁止
+    var texture = make_memory_texture (pixbuf);      // 禁止：纹理只能在主线程创建
     this.image_view.texture = texture;               // 禁止
 }
 ```

@@ -113,7 +113,7 @@ ninja -C build install
 ```text
 ImageP/
 ├── meson.build
-├── meson.options
+├── meson_options.txt
 ├── README.md
 ├── LICENSE
 ├── CHANGELOG.md

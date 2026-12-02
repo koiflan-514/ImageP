@@ -175,7 +175,7 @@ namespace ImageP {
 - `open_files()` 取消上一次 `GCancellable`，调用 `ImageList.open()`，随后对 `current_file` 发起 `ImageLoader.load()`；只处理第一个文件。
 - 每次加载使用**新的** `GLib.Cancellable`；旧结果即使到达也因取消被丢弃。
 - 状态条更新必须来自 `LoadResult` 的原始宽高/格式/字节数，不得使用 `ImageView` 的缩放值。
-- 加载失败保留上一次成功显示的图片与列表（`SPEC.md` FR-10）。
+- 加载失败按失败类型区分：**打开失败**（`open_files`）保留上一次成功的列表索引、纹理与状态条；**导航失败**（`next`/`previous`）保留索引前进与新文件名，仅纹理与像素元数据保留上一次成功值（`SPEC.md` FR-04 第 9 条、FR-10）。`CANCELLED` 静默。
 - `next_image()` / `previous_image()` 调用 `ImageList.next()/previous()`，若返回 `true` 则加载新 `current_file`。
 
 ### 4.4 `src/image-view.vala`
@@ -197,7 +197,8 @@ namespace ImageP {
         public const double MIN_ZOOM = 0.05;
         public const double MAX_ZOOM = 32.0;
 
-        /* 当前纹理；null 表示空状态。赋值不改变 zoom。 */
+        /* 当前纹理；null 表示空状态。赋值不改变 zoom（同步阶段仅重置平移
+         * 并 queue_resize()；FIT 重算发生在随后的 size_allocate()）。 */
         public Gdk.Texture? texture { get; set; }
 
         /* 有效范围 [0.05, 32.0]；setter 负责钳制。 */
@@ -246,7 +247,8 @@ namespace ImageP {
 语义要求：
 
 - `snapshot()` 使用 `Gsk.Transform`（平移 + 缩放）绘制 `Gdk.Texture`；纹理为 `null` 时不绘制图像（空状态由 `Window` 叠加提示或 `ImageView` 自绘占位，二者择一，不得同时绘制）。
-- 缩放锚点数学：设锚点图像坐标 `p`，缩放前 `screen = p * z0 + pan`，缩放后要求 `screen` 不变，则 `pan' = screen - p * z1`。
+- `texture` 赋值是同步操作：仅更新纹理、把平移偏移重置为居中并调用 `queue_resize()`；**不在该调用内改写 `zoom`**。若当前 `zoom_mode` 为 `FIT`，缩放重算发生在随后由重排触发的 `size_allocate()` 中，并在该次重算后发出 `zoom_changed`；因此在赋值与重排之间，`zoom` 仍是旧值。`zoom_mode` 本身不因赋值而改变。
+- 缩放锚点数学：设锚点图像坐标 `p`，缩放前 `screen = p * z0 + pan`，缩放后要求 `screen` 不变，则 `pan' = screen - p * z1`。该不变式仅对缩放后仍大于视口的轴生效；不大于视口的轴按 FR-06 居中，见 `SPEC.md` FR-05 第 8 条。
 - 平移钳制规则见 `SPEC.md` FR-06；`pan_x/pan_y` 仅暴露只读值，写入只能通过手势与内部重算。
 - `zoom_mode` 与 `zoom` 的写入顺序必须保证 `zoom_changed` 只发出一次；`set_zoom_at()` 会隐式把模式置为 `FREE`（`zoom_fit()` / `zoom_original()` 除外）。
 - 手势：`Gtk.GestureDrag`（平移）、`Gtk.GestureZoom`（捏合）、`Gtk.EventControllerScroll`（滚轮，1.2 倍步进）、双击（`Gtk.GestureClick`，FIT ↔ ORIGINAL）。
@@ -261,7 +263,8 @@ namespace ImageP {
         IO,                 /* 文件不存在、无权限、读取失败 */
         UNSUPPORTED_FORMAT, /* 扩展名/MIME 不在受支持集合 */
         DECODE,             /* 解码器拒绝或数据损坏 */
-        CANCELLED           /* 调用方取消；不得向用户提示 */
+        CANCELLED           /* 调用方取消；不得向用户提示。受 Vala async/GTask
+                             * 机制影响，也可能以 GLib.IOError.CANCELLED 到达 */
     }
 
     public class LoadResult : GLib.Object {
@@ -276,7 +279,8 @@ namespace ImageP {
 
         public ImageLoader ();
 
-        /* 异步解码。成功返回 LoadResult；所有失败（含 IO）均归一化为 LoaderError。
+        /* 异步解码。成功返回 LoadResult；除取消可能以 GLib.IOError.CANCELLED
+         * 透传外，所有失败（含 IO）均归一化为 LoaderError。
          * 该方法从主线程调用，结果在主线程交付。 */
         public async ImageP.LoadResult load (GLib.File file,
                                              GLib.Cancellable? cancellable = null)
@@ -296,11 +300,11 @@ namespace ImageP {
 
 语义要求：
 
-- `load()` 的同步段只做参数校验与请求入队；解码与元数据读取在工作线程完成；`Gdk.Texture.for_pixbuf()` 在主线程执行。
+- `load()` 的同步段只做参数校验与请求入队；解码与元数据读取在工作线程完成。工作线程产出 `Gdk.Pixbuf` 后，由主线程用 `Gdk.MemoryTexture` 包装为 `Gdk.Texture`：像素字节 + `rowstride` + 格式（按通道数取 `Gdk.MemoryFormat.R8G8B8` 或 `R8G8B8A8`，alpha 为非预乘的直通值）。像素字节须由 `GLib.Bytes` 独立持有（必要时复制），不得在 `Gdk.Pixbuf` 释放后悬空。**禁用 `Gdk.Texture` 的旧 `Gdk.Pixbuf` 构造入口**（自 GTK 4.20 起弃用）；纹理只在主线程创建。
 - 同一 `ImageLoader` 实例内部**串行**处理请求（最多一个解码线程、一个解码缓冲）。新请求到达时：取消旧 `Cancellable` → 标记旧请求代号失效 → 旧解码返回后丢弃结果 → 启动新请求。`Gdk.Pixbuf.from_file` 不可中断，因此取消的语义是"结果丢弃"，等待上限为一次解码耗时；UI 不阻塞。
 - 必须先通过 `Gdk.Pixbuf.get_file_info()` 或等价探测获得格式/宽高；探测失败映射为 `UNSUPPORTED_FORMAT`（格式不认识）或 `DECODE`（识别但数据损坏）。
-- 文件字节数通过 `Gio.File.query_info("standard::size")` 获取；读取失败映射 `IO`。底层 `GError` 必须在加载器内部转换为 `LoaderError`，不向上抛 `GLib.IOError`。
-- 取消检查点：入队前、解码前、解码后、交付前。任一点命中即抛 `LoaderError.CANCELLED`（或返回前静默丢弃，由调用方统一按取消处理）。
+- 文件字节数通过 `Gio.File.query_info("standard::size")` 获取；读取失败映射 `IO`。底层 `GError` 必须在加载器内部转换为 `LoaderError`，不向上抛 `GLib.IOError`。**取消是唯一例外**：受 Vala async/GTask 机制影响，取消可能以 `ImageP.LoaderError.CANCELLED` 或 `GLib.IOError.CANCELLED` 任一形式到达调用方；调用方必须把两者都按静默取消处理。加载器不得重置或修改调用方传入的 `Cancellable` 的状态；调用方应以 `GLib.Error` 兜底捕获，并区分上述两种取消形式。
+- 取消检查点：入队前、解码前、解码后、交付前。任一点命中即抛 `LoaderError.CANCELLED`（或返回前静默丢弃，由调用方统一按取消处理）；若取消经 async/GTask 机制透传，则以 `GLib.IOError.CANCELLED` 到达。两种形式均不得触发 toast。
 - 返回前不得持有 `Gdk.Pixbuf` 引用；`LoadResult` 只持有 `Gdk.Texture` 与元数据。
 
 ### 4.6 `src/image-list.vala`
@@ -384,11 +388,11 @@ sequenceDiagram
     W->>W: 状态条更新 文件名 + i/N
     W->>D: await load(current_file, c)
     D->>D: 工作线程: get_file_info → Pixbuf.from_file
-    D->>D: 主线程: Gdk.Texture.for_pixbuf
+    D->>D: 主线程: Gdk.MemoryTexture 包装（R8G8B8/R8G8B8A8）
     D-->>W: LoadResult
-    W->>V: texture = result.texture
-    W->>V: 保持 zoom_mode（FIT 重算；FREE 钳制平移）
-    V-->>W: zoom_changed(zoom)
+    W->>V: texture = result.texture（同步：zoom/zoom_mode 不变，平移归零）
+    V->>V: 下一次 size_allocate() → FIT 重算 / FREE 钳制
+    V-->>W: zoom_changed(zoom)（仅当本次重算改变 zoom）
     W->>W: 状态条更新 W×H / 大小 / 格式
 ```
 
@@ -413,8 +417,8 @@ sequenceDiagram
         W->>W: 取消上一次 cancellable，新建 c
         W->>D: load(current_file, c)
         D-->>W: LoadResult
-        W->>V: texture = result.texture
-        V->>V: 保持 zoom_mode（FIT 重算 / FREE 钳制平移）
+        W->>V: texture = result.texture（同步：zoom/zoom_mode 不变，平移归零）
+        V->>V: 下一次 size_allocate() → FIT 重算 / FREE 钳制
         W->>W: 状态条更新 i/N 与元数据
     end
 ```
@@ -435,7 +439,7 @@ sequenceDiagram
     Note over D: 记录 c2 为最新请求；A 的结果代号失效
     T-->>D: A 解码完成
     D->>D: c1 已取消 / 代号过期 → 丢弃 A
-    D-->>W: 不交付 A（或 LoaderError.CANCELLED，被静默忽略）
+    D-->>W: 不交付 A（LoaderError.CANCELLED 或 GLib.IOError.CANCELLED，均静默忽略）
     D->>T: 解码 B
     T-->>D: B 完成
     D-->>W: 交付 B 的 LoadResult
@@ -460,15 +464,15 @@ ORIGINAL ──(任意相对缩放)──▶ FREE
 
 | 工作 | 执行线程 | 约束 |
 | --- | --- | --- |
-| GTK 控件创建/更新、`Gdk.Texture.for_pixbuf`、`snapshot` | 主线程 | 唯一允许触碰 GTK 的线程 |
+| GTK 控件创建/更新、`Gdk.MemoryTexture` 构造、`snapshot` | 主线程 | 唯一允许触碰 GTK 的线程；所有 `Gdk.Texture` 只在此创建 |
 | `Gdk.Pixbuf.from_file`、`get_file_info`、文件大小读取 | 工作线程 | 不得触碰任何 GTK/GObject UI 对象 |
 | 目录枚举 | 主线程发起，Gio 内部线程完成 | 回调经主循环回到主线程 |
 | 排序/过滤 | 主线程回调 | 仅内存操作，O(n log n) |
 
 规则：
 
-1. 工作线程只向主线程传递**不可变的普通数据**（`Gdk.Pixbuf` 引用、字符串、整数）；`Gdk.Pixbuf` 在交给主线程后不再被工作线程访问。
-2. 线程 → 主线程的交接使用 `GLib.Idle.add()`（或 Vala `async` 恢复机制，其底层等价）；禁止在工作线程直接调用除 `GLib.idle_add` 之外的 GTK API。
+1. 工作线程只向主线程传递**不可变数据**（`Gdk.Pixbuf` 引用、像素字节、`rowstride`、字符串、整数）；`Gdk.Pixbuf` 在交给主线程后不再被工作线程访问。
+2. 线程 → 主线程的交接使用 `GLib.Idle.add()`（或 Vala `async` 恢复机制，其底层等价）；禁止在工作线程直接调用除 `GLib.idle_add` 之外的 GTK API。**`Gdk.MemoryTexture` 及任何 `Gdk.Texture` 的构造只能在主线程执行**。
 3. 每个 `ImageLoader` 实例内部串行化解码，最多一个解码线程；`Window` 每次加载创建新的 `GCancellable`，旧请求取消后其结果必须被丢弃。
 4. 关闭窗口时取消在途请求；回调必须检查 `cancellable.is_cancelled()` 与对象存活状态（`Window` 关闭后不得再访问控件）。
 5. 不使用 `GLib.ThreadPool` 做大图并行解码——并行只会放大内存峰值，违背 NFR-04。
@@ -534,17 +538,20 @@ protected override void startup () {
 | --- | --- | --- |
 | 文件不存在/无权限/读取失败 | `LoaderError.IO` | toast `Cannot read file: <name>`；保留现有图片 |
 | 扩展名/MIME 不支持 | `LoaderError.UNSUPPORTED_FORMAT` | toast `Unsupported image format: <name>` |
-| 解码失败/损坏 | `LoaderError.DECODE` | toast `Failed to decode image: <name>` |
-| 切换导致取消 | `LoaderError.CANCELLED` | 静默丢弃，不 toast |
+| 解码失败/损坏 | `LoaderError.DECODE` | toast `Failed to decode image: <name>`；打开失败保留三态，导航失败仅保留纹理与像素元数据（原则 3） |
+| 切换导致取消 | `LoaderError.CANCELLED` 或 `GLib.IOError.CANCELLED` | 静默丢弃，不 toast；调用方两者都按取消处理，且不得重置或修改 `Cancellable` 状态 |
 | 目录枚举失败 | `GLib.IOError` | 降级为单文件列表；若连当前文件也无法读取，由加载器报 `IO` |
 | Wayland 守卫失败 | 启动期 | `stderr` + 退出码 1 |
 | 编程错误（不变量破坏） | `GLib.assert` / 日志 | 仅开发期；Release 下不得因用户输入触发 |
 
 原则：
 
-1. **错误在边界转换**：`ImageLoader` 把底层 `GError` 归一化为 `LoaderError`；`Window` 只负责映射到文案与 toast。
+1. **错误在边界转换**：除取消的 `GLib.IOError.CANCELLED` 外，`ImageLoader` 把底层 `GError` 归一化为 `LoaderError`；`Window` 只负责映射到文案与 toast，并把两种取消形式都按静默处理。
 2. **不吞错、不重复报**：一个失败只产生一条 toast；取消永远不提示。
-3. **状态一致**：失败不得让 `ImageList.current_index`、状态条、`ImageView.texture` 三者互相矛盾；加载失败时三者保持上一次成功状态。
+3. **状态一致（按失败类型区分）**：
+   - **打开失败**（`open_files`）：临时列表仅在成功后才提交；`ImageList.current_index`、状态条、`ImageView.texture` 三者全部保持上一次成功状态。
+   - **导航失败**（`next`/`previous` 后的加载失败）：允许"索引与文件名来自列表当前项、纹理与像素元数据来自最后一次成功加载"的混合状态——`current_index` 与新文件名前进，`ImageView.texture` 与状态条的 `W×H`/文件大小/格式保留；见 `SPEC.md` FR-04 第 9 条。
+   - `CANCELLED`（`LoaderError.CANCELLED` 或 `GLib.IOError.CANCELLED`）静默，不产生 toast，也不提交被取消请求的结果；不得重置或修改 `Cancellable`。
 4. **不崩溃**：任何 `Error` 都必须被捕获；`async` 方法调用处必须处理 `throws`。
 
 ## 9. 目录结构
@@ -552,7 +559,7 @@ protected override void startup () {
 ```text
 ImageP/
 ├── meson.build                 # 顶层：项目声明、子目录、依赖
-├── meson.options               # 构建选项（如 allow-upscale 默认值，若需要）
+├── meson_options.txt           # 构建选项（如 allow-upscale 默认值，若需要）
 ├── data/
 │   ├── meson.build             # 安装 desktop / metainfo / icon
 │   ├── io.github.imagep.ImageP.desktop.in
@@ -607,4 +614,4 @@ vala_args: ['--pkg=gtk4-wayland', '--pkg=wayland-client']
 5. 任意时刻至多一个 `Window`；至多一个在途解码请求（逻辑上）。
 6. 工作线程从不调用 GTK/GDK 绘制或控件 API。
 7. 每次 `zoom` 实际变化恰好发出一次 `zoom_changed`。
-8. 失败路径不改变"上一次成功状态"的三元组（列表索引、纹理、状态条）。
+8. 失败路径的状态语义按类型区分：打开失败不改变上一次成功的三元组（列表索引、纹理、状态条）；导航失败允许索引与状态条文件名前进，而纹理与像素元数据保持上一次成功值（第 8 节原则 3）。

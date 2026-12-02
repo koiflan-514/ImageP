@@ -137,14 +137,12 @@ public class Application : Adw.Application {
 
         Gtk.ShortcutTrigger? quit_trigger =
             Gtk.ShortcutTrigger.parse_string ("<Control>q");
-        Gtk.ShortcutAction? quit_action =
-            Gtk.ShortcutAction.parse_string ("app.quit");
+        Gtk.ShortcutAction? quit_action = new Gtk.NamedAction ("app.quit");
         controller.add_shortcut (new Gtk.Shortcut (quit_trigger, quit_action));
 
         Gtk.ShortcutTrigger? help_trigger =
             Gtk.ShortcutTrigger.parse_string ("F1");
-        Gtk.ShortcutAction? help_action =
-            Gtk.ShortcutAction.parse_string ("app.shortcuts");
+        Gtk.ShortcutAction? help_action = new Gtk.NamedAction ("app.shortcuts");
         controller.add_shortcut (new Gtk.Shortcut (help_trigger, help_action));
 
         window.add_controller (controller);
