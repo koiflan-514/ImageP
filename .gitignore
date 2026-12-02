@@ -1,0 +1,36 @@
+# Meson / Ninja 构建目录
+build/
+builddir/
+_build/
+compile_commands.json
+
+# 编译中间产物
+*.o
+*.so
+*.a
+*.d
+*.vala.c
+*.stamp
+
+# GResource 生成物
+*.gresource
+
+# 工具缓存
+.cache/
+.vala-lint/
+
+# i18n：v0.1 不启用 i18n，.pot 暂不需要
+po/*.pot
+
+# Flatpak 构建
+.flatpak-builder/
+
+# 编辑器 / 操作系统
+*.swp
+*.swo
+*~
+.DS_Store
+
+# subprojects：只保留 wrap 文件
+subprojects/*
+!subprojects/*.wrap

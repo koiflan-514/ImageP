@@ -1,0 +1,162 @@
+# ImageP
+
+**面向 Wayland 的轻量级图片查看器** — GTK4 + libadwaita + Vala 编写，只做「打开、查看、翻页、缩放」四件事。
+
+ImageP 是一个刻意保持窄范围的原生图片查看器：单窗口、单张图片、单张全分辨率纹理，不做编辑、不做缩略图墙、不做幻灯片。启动即看，关闭即走。
+
+- 版本：`0.1.0`（SemVer）
+- App ID：`io.github.imagep.ImageP`
+- 可执行文件：`imagep`
+- 平台：仅 Linux / Wayland
+- 许可证：MIT
+
+## 特性
+
+- **三种打开方式**：命令行参数、文件对话框（`Ctrl+O`）、拖放（`Gdk.FileList`）。
+- **同目录浏览**：自动枚举当前文件所在目录，按扩展名 / MIME 过滤受支持图片，自然排序（数字感知、不区分大小写），上一张 / 下一张循环。
+- **缩放**：滚轮（光标为锚点，步进 1.2 倍）、捏合手势、工具栏按钮与快捷键；范围 `0.05`–`32.0`。
+- **平移**：鼠标拖动；`FIT` 模式下窗口尺寸变化自动重算。
+- **适应窗口 / 原始大小**：`0` 或 `F` 适应，`1` 回到 100%，双击在两者间切换。图片小于窗口时，`FIT` 默认不放大超过 100%。
+- **全屏查看**：`F11` 进入，`Esc` 退出。
+- **状态信息**：文件名、序号 `i/N`、像素尺寸、文件大小、格式。
+- **异步解码**：解码在工作线程完成，切换图片时取消上一次加载，UI 不阻塞。
+- **错误不崩溃**：加载失败以 `Adw.Toast` 呈现，应用保持可用。
+- **Wayland 强校验**：启动时强制 `GDK_BACKEND=wayland`；`WAYLAND_DISPLAY` 缺失时提前报错，并校验 `Gdk.Display` 为 `Gdk.Wayland.Display`（C：`GdkWaylandDisplay`），不满足则向 `stderr` 输出明确错误并以退出码 `1` 结束。
+
+## 非目标（Non-goals）
+
+以下内容**不在** ImageP 的范围内，v0.1 明确不实现：
+
+- 图像编辑：裁剪、旋转、翻转、调色、滤镜、批处理
+- 缩略图墙 / 网格视图 / 文件管理器式浏览
+- 幻灯片播放、过渡动画
+- EXIF / 元数据面板
+- 动图播放（GIF / 动画 WebP 仅显示首帧）
+- 目录内容实时监控（文件增删需重新打开或切换）
+- 国际化（v0.1 不含 i18n，UI 文案为英文硬编码）
+- X11 / Broadway / 其他后端
+- 打印、设为壁纸、分享、上传
+- 图像比较、色彩管理（ICC）、多窗口
+
+## 截图
+
+> 截图占位：`docs/screenshots/main-window.png`（待 v0.1 发布前补充）。
+
+```text
+┌──────────────────────────────────────────────────────────┐
+│  ←  →   [打开]         photo.jpg                  ⋮      │  Adw.HeaderBar
+├──────────────────────────────────────────────────────────┤
+│                                                          │
+│                     （图像画布区域）                      │  ImageP.ImageView
+│                                                          │
+├──────────────────────────────────────────────────────────┤
+│ photo.jpg · 3/128 · 3840×2160 · 2.4 MB · JPEG            │  状态条
+└──────────────────────────────────────────────────────────┘
+```
+
+## 依赖
+
+| 组件 | 版本要求 | 实测版本（CachyOS） |
+| --- | --- | --- |
+| glib-2.0 / gio-2.0 / gobject-2.0 | >= 2.76 | 2.90.2 |
+| gtk4 | >= 4.12 | 4.24.2 |
+| libadwaita-1 | >= 1.4 | 1.10.0 |
+| gdk-pixbuf | 随 GTK 提供 | 随 GTK 4.24.2 |
+| valac | >= 0.56 | 0.56.19 |
+| meson | >= 1.0 | 1.12.1 |
+| ninja | 任意可用版本 | 1.13.2 |
+
+运行时还需要一个可用的 Wayland 合成器（实测：niri）。`GDK_BACKEND=wayland` 由程序自行设置，无需在外部环境中预设。
+
+Wayland 显示类型检查使用 valac 自带的 `gtk4-wayland.vapi` 与 `wayland-client.vapi`（通过 `--pkg` 传入，见 `docs/ARCHITECTURE.md` 第 9 节），不新增运行时依赖。
+
+## 构建与运行
+
+```sh
+# 一步完成配置、编译并运行
+meson setup build && ninja -C build && ./build/src/imagep
+
+# 分步执行
+meson setup build
+ninja -C build
+./build/src/imagep /path/to/photo.jpg
+
+# 单元测试（无头可跑）
+meson test -C build
+
+# 安装到系统前缀
+ninja -C build install
+```
+
+安装后可通过桌面环境的应用菜单启动（desktop 文件注册了常见图片 MIME 类型），或直接执行 `imagep <file>`。
+
+## 快捷键
+
+| 快捷键 | 动作 |
+| --- | --- |
+| `Ctrl+O` | 打开文件 |
+| `→` / `Page_Down` | 下一张 |
+| `←` / `Page_Up` | 上一张 |
+| `+` / `=` | 放大 |
+| `-` | 缩小 |
+| `1` | 原始大小（100%） |
+| `0` / `F` | 适应窗口 |
+| `F11` | 全屏 |
+| `Esc` | 退出全屏 |
+| `F1` | 快捷键帮助 |
+| `Ctrl+Q` | 退出 |
+
+滚轮缩放以光标位置为锚点；双击在「适应窗口」与 100% 之间切换。
+
+## 目录结构
+
+```text
+ImageP/
+├── meson.build
+├── meson.options
+├── README.md
+├── LICENSE
+├── CHANGELOG.md
+├── CONTRIBUTING.md
+├── .editorconfig
+├── .gitignore
+├── data/
+│   ├── meson.build
+│   ├── io.github.imagep.ImageP.desktop.in
+│   ├── io.github.imagep.ImageP.metainfo.xml.in
+│   └── icons/hicolor/scalable/apps/io.github.imagep.ImageP.svg
+├── src/
+│   ├── meson.build
+│   ├── main.vala
+│   ├── application.vala
+│   ├── window.vala
+│   ├── image-view.vala
+│   ├── image-loader.vala
+│   └── image-list.vala
+├── tests/
+│   ├── meson.build
+│   ├── test-image-list.vala
+│   └── test-image-loader.vala
+└── docs/
+    ├── SPEC.md
+    ├── ARCHITECTURE.md
+    ├── CODING_STYLE.md
+    ├── DEVELOPMENT.md
+    ├── TESTING.md
+    └── RESEARCH.md
+```
+
+## 文档索引
+
+| 文档 | 内容 |
+| --- | --- |
+| [docs/SPEC.md](docs/SPEC.md) | 功能需求（FR）与非功能需求（NFR）、验收标准、范围外清单、术语表 |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | 模块划分、公开 API 契约、数据流与时序、线程与错误处理、Wayland 守卫 |
+| [docs/RESEARCH.md](docs/RESEARCH.md) | 同类项目与技术文档调研、选型结论 |
+| [docs/CODING_STYLE.md](docs/CODING_STYLE.md) | Vala 编码规范（由独立文档维护） |
+| [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | 开发环境与工作流（由独立文档维护） |
+| [docs/TESTING.md](docs/TESTING.md) | 测试策略与人工检查清单（由独立文档维护） |
+
+## 许可证
+
+本项目以 MIT 许可证发布，详见 [LICENSE](LICENSE)。

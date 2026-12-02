@@ -1,0 +1,30 @@
+# EditorConfig：https://editorconfig.org
+# 本项目统一使用 UTF-8 + LF + 4 空格缩进（XML/UI/SVG 为 2 空格）。
+
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+indent_style = space
+indent_size = 4
+
+[*.vala]
+indent_size = 4
+# max_line_length 是部分编辑器支持的扩展属性，不是 EditorConfig 核心属性。
+# 本项目 Vala 行宽硬上限为 100，目标值为 80。
+max_line_length = 100
+
+[*.{meson,build}]
+indent_size = 4
+
+[meson.build]
+indent_size = 4
+
+[*.md]
+trim_trailing_whitespace = false
+
+[{*.xml,*.ui,*.svg}]
+indent_size = 2

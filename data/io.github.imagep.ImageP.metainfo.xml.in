@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.imagep.ImageP</id>
+  <name>ImageP</name>
+  <summary>A lightweight image viewer for Wayland</summary>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.imagep">
+    <name>ImageP contributors</name>
+  </developer>
+  <description>
+    <p>
+      ImageP is a lightweight image viewer for Linux Wayland sessions, built
+      with GTK4, libadwaita and Vala.
+    </p>
+    <p>
+      It opens a single image and lets you browse other images in the same
+      directory with the keyboard, zoom and pan the current image, and view
+      basic file information in the status bar.
+    </p>
+  </description>
+  <launchable type="desktop-id">io.github.imagep.ImageP.desktop</launchable>
+  <url type="homepage">https://github.com/imagep/imagep</url>
+  <provides>
+    <mediatype>image/png</mediatype>
+    <mediatype>image/jpeg</mediatype>
+    <mediatype>image/gif</mediatype>
+    <mediatype>image/bmp</mediatype>
+    <mediatype>image/webp</mediatype>
+    <mediatype>image/tiff</mediatype>
+    <mediatype>image/x-icon</mediatype>
+    <mediatype>image/vnd.microsoft.icon</mediatype>
+  </provides>
+  <releases>
+    <release version="@VERSION@" date="2026-12-02"/>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>
