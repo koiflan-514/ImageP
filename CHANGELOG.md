@@ -6,19 +6,49 @@
 版本号遵循 [Semantic Versioning 2.0.0](https://semver.org/lang/zh-CN/)。
 本项目遵循 [Conventional Commits](https://www.conventionalcommits.org/zh-hans/v1.0.0/)。
 
-## [Unreleased]
+## [0.2.0] - 2026-12-03
+
+动图播放、双语界面与性能优化。
 
 ### Added
 
+- 动图播放（可选 glycin 后端）：`Gly.Loader` / `Gly.Image` / `Gly.Frame`
+  逐帧解码，`GlyGtk4.frame_get_texture` 零拷贝取得 `Gdk.Texture`；
+  **不使用**已弃用的 `GdkPixbufAnimation`。
+  - 支持 GIF、动画 WebP、动画 AVIF、APNG；JXL 也交由 glycin 探测。
+  - 首帧 `delay_us == 0` 判为静态，不创建动画、不请求第二帧；
+    `delay_us > 0` 自动播放，每帧按 `delay_us` 计时并下限钳制 20 ms。
+  - glycin 不暴露文件 loop 次数，`next_frame()` 末帧后自动回首帧，
+    因此动图一律无限循环。
+  - 显示当前帧时至多预取下一帧，避免定时与解码叠加造成漂移。
+  - **按住 `Ctrl` 冻结当前帧，松开从当前帧恢复**；由
+    `Gtk.EventControllerKey` 实现，不消费按键，`Ctrl+O` / `Ctrl+Q`
+    等组合键不受影响。
+  - 未启用 glycin 或 `-Dglycin=disabled` 时降级为静态首帧，不崩溃。
+- 新增 Meson feature 选项 `glycin`（`auto` 默认 / `enabled` / `disabled`）；
+  `glycin-2` 与 `glycin-gtk4-2` 两个 pkg-config 模块同时存在才启用动画。
+- 目录过滤在启用 glycin 时并入 `image/apng` 与 `.apng` 等 glycin 动画
+  扩展名，修复 `.apng` 在目录浏览中被过滤的问题（新增门控单元用例）。
 - 双语界面：英语（源语言）与简体中文（`zh_CN`），启动时跟随系统 locale。
   `main()` 在 GTK 初始化前调用 gettext/locale 初始化；全部用户可见文案经
   `_()` 提取到 `po/imagep.pot`，Meson i18n 模块把 `.mo` 安装到
-  `<localedir>/<lang>/LC_MESSAGES`。新增 `po/zh_CN.po`（35 条翻译，零 fuzzy）。
+  `<localedir>/<lang>/LC_MESSAGES`。新增 `po/zh_CN.po`（零 fuzzy）。
 - 新增 AVIF、HEIC、HEIF、JXL、SVG、SVGZ、QOI、EXR、DDS 格式关联
-  （desktop `MimeType` 与 AppStream `mediatype`），运行时由
-  gdk-pixbuf（Arch 上经 glycin 后端）提供，`src/` 源码零改动。
-- 动画格式（GIF、动画 WebP、动画 AVIF）仅显示静态首帧；动图逐帧播放
-  仍为非目标。
+  （desktop `MimeType` 与 AppStream `mediatype`），并声明 `image/apng`；
+  运行时由 gdk-pixbuf / glycin 提供。
+- 单元测试增至 24 个（glycin 构建：13 个 `ImageList` + 11 个 `ImageLoader`）；
+  无 glycin 构建为 20 个（12 + 8）。
+
+### Fixed
+
+- 修复 GTK 4.24 下快捷键路径的崩溃：改用
+  `Gtk.Application.set_accels_for_action` 统一注册加速键，避免手工
+  `Gtk.ShortcutController` 留下已 unroot、widget 为 NULL 的条目。
+- 修复启用 glycin 时 `.apng` 因只枚举 `Gdk.Pixbuf.get_formats()` 而被
+  目录浏览过滤的问题。
+
+### Changed
+
 - 单遍流式解码：`ImageLoader` 改用 `Gdk.PixbufLoader` 逐块 `write` 后
   `close`，消除 `Gdk.Pixbuf.get_file_info()` 的探测解码与随后
   `from_file()` 的二次解码。
@@ -28,23 +58,25 @@
   连续浏览多张大图时堆保留与 RSS 平台期显著下降。
 - 新增 `image painted` 计时标记（`Gdk.FrameClock.after_paint` 一次性
   回调），作为 L3 性能验收的正式口径。
-
-### Changed
-
+- 静态图片继续走 `Gdk.PixbufLoader` 路径，行为与性能目标不变。
 - 许可证由 MIT 变更为 GPL-3.0-or-later（GNU 通用公共许可证第 3 版或
   任何更新版本）。
+- 版本提升到 `0.2.0`；About 窗口版本改由 Meson `project(version:)`
+  经 `config.vala` 注入，不再硬编码。
 - 性能实测（Release、`image painted` 口径）：4K JPEG 263 → 214.9 ms，
   4K PNG 336 → 255.4 ms，4K 16bit PNG 423 → 294.2 ms，21 张 4K 导航
   76 → 60.0 ms；21 张连览 `RssAnon` 稳定在约 43.0 MiB。
 
 ### Known Limitations
 
-- 捏合手势与物理按键路径（`Ctrl+O`、方向键、`F11`、`Esc` 等）尚未在
-  无按键注入工具的环境中自动验证，需在真实 Wayland 会话人工确认。
-- `src/window.vala`（约 855 行）与 `src/image-view.vala`（606 行）超过
-  NFR-07 建议的单文件 500 行；不影响功能，后续可按职责拆分。
+- 捏合手势与部分合成器上的物理按键路径仍需在真实 Wayland 会话人工
+  确认；niri 上 `Ctrl` 暂停/恢复与 `Ctrl+Q` 已用 `wtype` 冒烟验证。
+- `src/window.vala` 与 `src/image-view.vala` 超过 NFR-07 建议的单文件
+  500 行；不影响功能，后续可按职责拆分。
 - 连续浏览多张 4K 图片时，RSS 在约 3 张后进入平台期（分配器保留了解码
   缓冲），不随张数线性增长，但稳态高于 `4 × W × H` 的理论值。
+- glycin 不提供文件 loop count 或随机 seek：动图一律无限循环；4K 动图
+  单帧解码约 40–120 ms，播放高帧率 4K 动画可能达不到声明帧率。
 
 ## [0.1.0] - 2026-12-01
 
@@ -97,5 +129,5 @@ ImageP 首个公开版本。轻量、Wayland-only 的 GTK4 图片查看器。
 - 取消请求的两种错误形式（`LoaderError.CANCELLED` 与
   `GLib.IOError.CANCELLED`）均静默处理，不产生 Toast。
 
-[Unreleased]: https://github.com/imagep/ImageP/compare/v0.1.0...HEAD
+[0.2.0]: https://github.com/imagep/ImageP/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/imagep/ImageP/releases/tag/v0.1.0

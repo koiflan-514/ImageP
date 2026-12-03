@@ -31,6 +31,7 @@
     <mediatype>image/x-icon</mediatype>
     <mediatype>image/vnd.microsoft.icon</mediatype>
     <mediatype>image/avif</mediatype>
+    <mediatype>image/apng</mediatype>
     <mediatype>image/heic</mediatype>
     <mediatype>image/heif</mediatype>
     <mediatype>image/jxl</mediatype>
@@ -42,7 +43,19 @@
     <mediatype>image/x-dds</mediatype>
   </provides>
   <releases>
-    <release version="@VERSION@" date="2026-12-02"/>
+    <release version="0.2.0" date="2026-12-03">
+      <description>
+        <p>Animated image playback, localization and performance work:</p>
+        <ul>
+          <li>Play GIF, animated WebP, AVIF, APNG and JPEG XL with glycin.</li>
+          <li>Hold Ctrl to pause animation; release Ctrl to resume.</li>
+          <li>English and Simplified Chinese interface.</li>
+          <li>Fixed keyboard shortcut paths that could crash GTK.</li>
+          <li>Faster single-pass decoding, zero-copy textures and allocator tuning.</li>
+        </ul>
+      </description>
+    </release>
+    <release version="0.1.0" date="2026-12-02"/>
   </releases>
   <content_rating type="oars-1.1"/>
 </component>

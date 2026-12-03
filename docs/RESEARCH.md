@@ -1,7 +1,7 @@
 # ImageP 技术调研（RESEARCH）
 
-- 文档版本：1.0（对应应用版本 0.1.0）
-- 目的：记录 v0.1 技术选型所依据的同类项目、官方文档与编码规范，并给出可执行的结论
+- 文档版本：1.1（对应应用版本 0.2.0）
+- 目的：记录 v0.1/v0.2 技术选型所依据的同类项目、官方文档与编码规范，并给出可执行的结论
 - 关联文档：[SPEC.md](SPEC.md)、[ARCHITECTURE.md](ARCHITECTURE.md)
 
 本文只记录**影响决策**的调研结论。每条包含：来源、关键事实、对本项目的启示（采纳 / 不采纳及理由）。调研时间为 2026 年，实测环境为 CachyOS（Arch 系）、niri Wayland 会话，valac 0.56.19、GTK 4.24.2、libadwaita 1.10.0、glib 2.90.2、meson 1.12.1、ninja 1.13.2。
@@ -18,12 +18,12 @@
   - 面向桌面交互做了大量细节：平滑缩放、手势、拖放、键盘导航、错误提示。
 - 对本项目的启示：
   - **交互基准**：HeaderBar + 单画布 + 键盘/手势的交互模型是 GTK4 查看器的成熟形态，ImageP 的窗口结构（`Adw.ToolbarView` + `Adw.HeaderBar` + 自定义画布）与之同构，但规模更小。
-  - **不直接使用 glycin API，但经 gdk-pixbuf 间接使用**：若由应用直接依赖 glycin，需要子进程、IPC、Rust 组件与额外打包配合，会破坏"轻量、单二进制"的定位。但 Arch 的 `gdk-pixbuf2` 自 2.44 起已将 glycin 列为运行时依赖，并以**内置 loader** 形式暴露其解码能力；因此 ImageP 现有的 `Gdk.Pixbuf` 路径在当前平台上**已经**经 glycin 解码。本项目不新增直接依赖、不调用 glycin API，继续通过 gdk-pixbuf 使用其能力（`ARCHITECTURE.md` 第 10 节）。
+  - **静态格式经 gdk-pixbuf 间接使用 glycin；动图可选直接使用 glycin 帧 API**：Arch 的 `gdk-pixbuf2` 自 2.44 起已将 glycin 列为运行时依赖，并以**内置 loader** 形式暴露其解码能力，因此 `Gdk.Pixbuf` 静态路径已经过 glycin 解码。v0.2 为逐帧播放只增加**可选**的直接依赖（`glycin-2` + `glycin-gtk4-2`），且仅用于动画格式；依赖缺失时构建自动降级，静态路径与轻量定位不变（`ARCHITECTURE.md` §4.7）。
   - **不复制其功能广度**：Loupe 的打印、旋转、图像信息等能力不在 ImageP 范围内；ImageP 只保留查看、翻页、缩放、平移。
 
 #### 1.1.1 图片格式支持调研（2026 实测）
 
-**背景与结论修正**：本文早期版本写有"不引入 glycin"，该表述在 Arch 上已经过时——glycin 不是可选替代品，而是 `gdk-pixbuf2` 的既有依赖，沙箱解码已处于默认路径中。正确的立场是：**不直接使用 glycin API，经 gdk-pixbuf 间接使用**；源码无需改动，格式能力随系统加载器自动获得。
+**背景与结论修正**：本文早期版本写有"不引入 glycin"，该表述在 Arch 上已经过时——glycin 不是可选替代品，而是 `gdk-pixbuf2` 的既有依赖，沙箱解码已处于默认路径中。v0.1 的立场是**静态格式仅经 gdk-pixbuf 间接使用 glycin**；v0.2 起为动图播放额外引入**可选、scoped** 的直接 glycin 依赖，静态格式仍走原路径。
 
 **glycin 后端事实**：
 
@@ -52,11 +52,11 @@
 
 **动画 API 弃用**：
 
-- gdk-pixbuf 2.44 起将 `GdkPixbufAnimation` 相关 API 标记为弃用，官方建议改用其他图像加载库处理动画资源。ImageP 本就只取静态首帧（GIF/动画 WebP/动画 AVIF），不受该弃用影响，也不计划在 gdk-pixbuf 路径上实现逐帧播放。
+- gdk-pixbuf 2.44 起将 `GdkPixbufAnimation` 相关 API 标记为弃用，官方建议改用其他图像加载库处理动画资源。v0.1 因此只取静态首帧；v0.2 改用 glycin 帧 API 播放（GIF/WebP/AVIF/APNG），不实现也不依赖 `GdkPixbufAnimation`。
 
 **未来项**：
 
-- 若后续需要 APNG、JP2、HDR 或真正的动画播放，可在不改变 `ImageLoader.load()` 契约的前提下，为**特定格式**引入 scoped `Gly.Loader` 回退（仅在这些格式上直接调用 glycin，其余仍走 gdk-pixbuf）；这属于未来扩展，v0.1 不引入直接 glycin 依赖。
+- 动画与 APNG 已在 v0.2 通过可选 glycin 帧 API 实现（见 §5.7），不改变 `ImageLoader.load()` 的静态度量契约：动画格式走 scoped `Gly.Loader`，静态格式仍走 gdk-pixbuf。JP2、HDR 与 RAW 解码仍不在范围内。
 
 **来源**：
 
@@ -173,10 +173,10 @@
 - **规模匹配**：项目约 6 个源文件、单一窗口，Vala 的表达力足以在无框架的情况下保持清晰；引入更重的语言/框架只会增加构建与分发成本。
 - **可测试性**：纯逻辑模块（`ImageList`、`ImageLoader` 错误路径）可脱离显示服务器编译与测试，符合 NFR-10。
 
-### 4.2 为何经 gdk-pixbuf 解码，而不直接依赖 glycin / libvips
+### 4.2 为何静态图经 gdk-pixbuf 解码，动图才直接使用 glycin
 
-- **gdk-pixbuf 是 GTK 的既有依赖**：不新增直接运行时库；`Gdk.Pixbuf.get_formats()` 在运行时枚举系统实际可用的加载器，PNG/JPEG/GIF/BMP/WebP/TIFF/ICO 以及 AVIF/HEIC/JXL/SVG/QOI/EXR/DDS 等格式的可用性随发行版加载器而定，行为可解释。Arch 的 `gdk-pixbuf2` 已依赖 glycin，因此当前路径实际已获得 glycin 的格式覆盖与沙箱解码，而应用无需感知 glycin API。
-- **直接依赖 glycin 解决的是"应用自行管理沙箱解码"**：需要子进程、协议、Rust 组件与打包配合。ImageP 处理的是用户主动打开的本地文件，v0.1 接受与所有 GTK 图片应用同级的信任模型；把 glycin 限定在 gdk-pixbuf 内部，既保留轻量定位，又在支持的平台上自动获得其安全收益。未来可在不改变 `ImageLoader` 契约的前提下，为 APNG/JP2/HDR/动画等特定格式增加 scoped glycin 回退。
+- **gdk-pixbuf 是 GTK 的既有依赖**：静态格式不新增直接运行时库；`Gdk.Pixbuf.get_formats()` 在运行时枚举系统实际可用的加载器，PNG/JPEG/GIF/BMP/WebP/TIFF/ICO 以及 AVIF/HEIC/JXL/SVG/QOI/EXR/DDS 等格式的可用性随发行版加载器而定，行为可解释。Arch 的 `gdk-pixbuf2` 已依赖 glycin，因此当前路径实际已获得 glycin 的格式覆盖与沙箱解码，而应用无需感知 glycin API。
+- **直接依赖 glycin 仅用于动画**：逐帧播放需要 `Gly.Loader` / `Gly.Image` / `Gly.Frame` 帧 API，gdk-pixbuf 的动画接口已弃用。v0.2 以**可选依赖**引入，只对 GIF/WebP/AVIF/JXL/APNG 生效；依赖缺失时自动退回静态首帧。静态格式继续留在 gdk-pixbuf 内部，保留轻量定位与既有性能，不需要为全部格式自管沙箱。JP2/HDR/RAW 仍不在范围内。
 - **libvips 解决的是"超大图低内存"**：其价值在分块与金字塔，代价是重量级依赖与复杂的状态管理。ImageP 明确以单张全分辨率纹理为内存模型（NFR-04），不为极端尺寸引入第二套渲染架构。
 - **实现简单**：`Gdk.Pixbuf.from_file` 在工作线程执行，主线程用 `Gdk.MemoryTexture` 包装像素为 `Gdk.Texture`（`for_pixbuf` 自 GTK 4.20 起弃用），配合 `GCancellable` 即可满足"切换取消、UI 不阻塞"的要求。
 
@@ -272,12 +272,77 @@
 | 项 | 评估 | 处置 |
 | --- | --- | --- |
 | dmabuf / GPU-only 纹理 | 可避免 CPU 侧 23.7MiB 驻留，但依赖渲染器与 dmabuf 路径 | 未来 |
-| glycin 直接后端 | 格式覆盖与沙箱更好，但增加子进程与集成复杂度 | 未来（scoped 回退） |
+| glycin 直接后端 | 格式覆盖与沙箱更好，但增加子进程与集成复杂度 | 已落地：v0.2 仅对动图使用 scoped 可选依赖 |
 | 渐进纹理 | 先低清后高清可改善感知延迟，但需双纹理与额外状态 | 未来 |
 | S5 解码与目录枚举并发 | 打开路径可再省约 20–30ms，但需状态机重构与取消/错误顺序回归 | 本期不做 |
 | S6 相邻图预取 | 预取 Texture 违反 NFR-04；预取 Pixbuf 约 +24MiB 仅省约 33ms | 默认不做；若未来做须为可选开关、默认关，并修订 NFR-04 |
 
-### 5.7 来源
+### 5.7 动画播放实现（glycin 2.2.6，2026-12-03）
+
+**API 选型**：动画播放使用 `Gly.Loader` → `Gly.Image` → `Gly.Frame` 帧 API。
+`Gly.Frame.get_delay()` 的单位是**微秒**（`0` 表示静态图），纹理经
+`GlyGtk4.frame_get_texture()` 直接得到 `Gdk.Texture`，零拷贝（glycin 以只读
+`memfd` 共享内存映射帧缓冲）。**不使用** gdk-pixbuf 自 2.44 起弃用的
+`GdkPixbufAnimation`。实测 glycin 可播放 GIF、动画 WebP、动画 AVIF 与 APNG；
+JXL 也作为候选交给 glycin 探测，静态 JXL 按首帧处理。静态格式继续走
+`Gdk.PixbufLoader`：实验显示 glycin 静态解码并不慢，但 4K PNG 默认返回
+16-bit 像素（约 49.7 MB/帧）且首次加载多约 10 ms 沙箱初始化，维持分流
+更简单、内存更可控。
+
+**四条硬规则**（每条都在 `imagep-anim-lab` 中复现为错误或崩溃）：
+
+1. **同一 `Gly.Image` 至多一个在途帧请求**：同时发起两个
+   `next_frame_async()` 时第二个 GTask 可能永不完成（
+   `GTask finalized without ever returning`），更极端的并发会让 glycin 的
+   Rust 侧 panic/abort。`Animation.next_frame()` 由 `ImageView` 严格串行调用。
+2. **绝不向 glycin 传可取消的 `Cancellable`、绝不取消帧请求**：取消一次会使
+   该 `Gly.Image` 永久报废，后续帧全部返回 `FAILED`
+   （"Operation was explicitly canceled"）。暂停只停 `GLib.Timeout` 并保留
+   已预取帧；切换图片/关闭窗口只停止调度并丢弃迟到帧，帧请求本身不取消。
+3. **`Gly.Loader` 一次性**：`load()` 只能调用一次；取消或失败后不能复用，
+   每次打开都必须新建 Loader。
+4. **首帧 `delay_us == 0` 即静态**：不得再请求下一帧。单帧 GIF 的第二次
+   `next_frame()` 返回 `LoaderError.FAILED`（而不是 `NO_MORE_FRAMES`），
+   因此 `ImageLoader` 以首帧延迟判定是否创建 `Animation`。
+
+补充约束：帧缓冲是只读映射，**写入会 SIGSEGV**；`Gdk.Texture` 零拷贝且在
+`Gly.Frame` / `Gly.Image` 释放后仍有效，显示完只需保留纹理。纹理创建与帧
+替换都只在主线程进行。
+
+**无限循环限制**：glycin 不提供读取文件 loop 次数的 API，`next_frame()` 在
+末帧后**自动回到首帧**，没有结束信号或结束错误。`FrameRequest` 的
+`set_loop_animation(false)` 只对 `get_specific_frame()` 生效，且实测
+`NO_MORE_FRAMES` 之后下一次调用会跳帧、也不支持预取，故不采用。ImageP 因此
+按**无限循环**实现并忽略文件声明的 loop count；这是已知产品限制，不是缺陷。
+
+**预取一帧**：显示当前帧时预取下一帧，把解码耗时从定时器间隔中移出；任意
+时刻至多一个在途请求，驻留至多「当前帧纹理 + 预取帧」，不保留历史帧。
+实测 4K GIF 声明 200 ms：预取时帧间隔 200.1 ms；不预取时 240–242 ms
+（≈ delay + 解码），会持续漂移。4K AVIF 预取时帧间隔 200.2 ms，但 16-bit
+纹理上传会让主循环出现约 136 ms 卡顿。播放侧对 `delay_us` 施加 20 ms 下限
+（1 cs GIF 返回 10000 µs；4K 20 ms 动图实际约 66 ms/帧、约 15 fps，解码
+本身跟不上，钳制只能防止计时漂移）。
+
+**性能与内存证据**（数据来自 `/tmp/opencode/imagep-anim-lab/README.md`
+§2–§3 与 `/tmp/opencode/animtest/`）：
+
+- 帧获取：64×48 动图 44–228 µs；4K GIF 约 38–84 ms/帧，4K WebP 21–147 ms
+  交替，4K AVIF 60–116 ms；纹理创建 0–20 µs。
+- 内存：64×48 GIF 连播 600 帧父进程 RSS 32.9 → 34.8 MB 后持平；4K GIF GUI
+  约 112 MB、4K AVIF GUI 约 128 MB 稳定。`/tmp/opencode/animtest/4k-mem.rss`
+  连续采样约 179.4 MiB（含本机 `RssFile`）平坦。解码帧缓冲位于 glycin
+  bwrap 子进程，其 RSS 会振荡（4K 播放约 106–198 MB），不计入 imagep 进程。
+- 帧像素与 ImageMagick `-coalesce` 结果逐像素一致（GIF/WebP/AVIF，AE=0），
+  说明 sub-frame 合成与 disposal 已由 glycin 正确处理。
+- 动画路径未影响静态打开：`/tmp/opencode/animtest/p02-results.txt` 的 4K
+  静态图打开为 201–215 ms（中位约 208 ms，P90 约 213.8 ms），与 §5.5 的
+  优化后基线一致。
+
+**结论**：glycin 帧 API 足以覆盖 GIF/WebP/AVIF/APNG 播放；保持「动画格式走
+glycin、静态格式走 PixbufLoader」的分流，动画为编译期可选能力，符合轻量、
+单二进制与 NFR-04 的单帧/至多一帧预取内存模型。
+
+### 5.8 来源
 
 - `mallopt(3)`（`M_MMAP_THRESHOLD`、`MALLOC_ARENA_MAX`）：<https://man7.org/linux/man-pages/man3/mallopt.3.html>
 - GTK 运行环境与 `GSK_RENDERER`：<https://docs.gtk.org/gtk4/running.html>

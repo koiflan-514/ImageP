@@ -193,7 +193,8 @@ public class Application : Adw.Application {
         name_label.add_css_class ("title-1");
         content.append (name_label);
 
-        var version_label = new Gtk.Label (_ ("Version 0.1.0"));
+        var version_label = new Gtk.Label (
+            _ ("Version %s").printf (ImageP.VERSION));
         version_label.add_css_class ("dim-label");
         content.append (version_label);
 

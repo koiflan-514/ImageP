@@ -1,4 +1,11 @@
-# ImageP v0.1 不需要自定义构建选项。
+# ImageP 构建选项。
 #
 # 缩放行为（含 FIT 是否允许放大）由 ImageView.allow_upscale 属性在运行时控制，
 # 不提供编译期开关；Wayland 守卫同样不可通过构建选项关闭。
+#
+# glycin：动图播放后端（glycin-2 + glycin-gtk4-2）。
+#   auto     缺依赖时自动降级为静态首帧（默认）
+#   enabled  强制要求依赖，缺失则 configure 失败
+#   disabled 不探测依赖，所有图片走静态 PixbufLoader 路径
+option('glycin', type: 'feature', value: 'auto',
+       description: 'Build animated image support with glycin')

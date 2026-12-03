@@ -80,6 +80,8 @@ public class Window : Adw.ApplicationWindow {
 
     private GLib.Cancellable? cancellable = null;
     private bool is_closed = false;
+    /* 最近一次成功显示的图片名，用于动图帧失败 toast。 */
+    private string current_name = "";
 
     /* 等待 "image painted" 标记的一次性 after_paint 订阅。 */
     private Gdk.FrameClock? paint_clock = null;
@@ -102,6 +104,7 @@ public class Window : Adw.ApplicationWindow {
         this.build_ui ();
         this.setup_actions ();
         this.setup_drop_target ();
+        this.install_pause_controller ();
         this.connect_signals ();
         this.update_action_sensitivity ();
         this.on_zoom_changed (this.view.zoom);
@@ -370,13 +373,89 @@ public class Window : Adw.ApplicationWindow {
         this.content_overlay.add_controller (drop_target);
     }
 
+    /**
+     * 安装按住 Ctrl 暂停动图的按键控制器。
+     *
+     * 使用 %Gtk.EventControllerKey 而非加速键：只看修饰键本身，不消费按键，
+     * 因此 Ctrl+O / Ctrl+Q 等组合仍由 GTK 加速键正常处理。焦点回到窗口时
+     * 重新读取键盘修饰状态，弥补对话框期间丢失 key-release 的情况。
+     */
+    private void install_pause_controller () {
+        var key_controller = new Gtk.EventControllerKey ();
+        key_controller.set_propagation_phase (Gtk.PropagationPhase.CAPTURE);
+        key_controller.key_pressed.connect (this.on_key_pressed);
+        key_controller.key_released.connect (this.on_key_released);
+        /* Gtk.Window 以其 ShortcutManager.add_controller 遮蔽 Widget 版本。 */
+        ((Gtk.Widget) this).add_controller (key_controller);
+
+        var focus_controller = new Gtk.EventControllerFocus ();
+        focus_controller.enter.connect (this.on_window_focus_enter);
+        ((Gtk.Widget) this).add_controller (focus_controller);
+    }
+
+    private bool on_key_pressed (Gtk.EventControllerKey controller,
+                                 uint keyval, uint keycode,
+                                 Gdk.ModifierType state) {
+        if (ImageP.Window.is_control_key (keyval)) {
+            debug ("Pause: Ctrl pressed");
+            this.view.paused = true;
+        }
+
+        /* 不消费按键：组合键继续传播给应用加速键。 */
+        return false;
+    }
+
+    private void on_key_released (Gtk.EventControllerKey controller,
+                                  uint keyval, uint keycode,
+                                  Gdk.ModifierType state) {
+        if (ImageP.Window.is_control_key (keyval)) {
+            /* 两个 Ctrl 都松开才恢复；直接查询设备状态避免事件顺序歧义。 */
+            bool held = ImageP.Window.is_control_held ();
+            debug ("Pause: Ctrl released (still held: %s)", held.to_string ());
+            this.view.paused = held;
+        }
+    }
+
+    private void on_window_focus_enter () {
+        bool held = ImageP.Window.is_control_held ();
+        debug ("Pause: focus entered (Ctrl held: %s)", held.to_string ());
+        this.view.paused = held;
+    }
+
+    private static bool is_control_key (uint keyval) {
+        return keyval == Gdk.Key.Control_L || keyval == Gdk.Key.Control_R;
+    }
+
+    private static bool is_control_held () {
+        Gdk.Display? display = Gdk.Display.get_default ();
+        if (display == null) {
+            return false;
+        }
+
+        Gdk.Seat? seat = display.get_default_seat ();
+        if (seat == null) {
+            return false;
+        }
+
+        Gdk.Device? keyboard = seat.get_keyboard ();
+        if (keyboard == null) {
+            return false;
+        }
+
+        return (keyboard.get_modifier_state () &
+                Gdk.ModifierType.CONTROL_MASK) != 0;
+    }
+
     private void connect_signals () {
         this.view.zoom_changed.connect (this.on_zoom_changed);
+        this.view.animation_failed.connect (this.on_animation_failed);
         this.close_request.connect (this.on_close_request);
         this.notify["fullscreened"].connect (this.on_fullscreen_changed);
     }
 
     private void begin_open (GLib.File file) {
+        /* 加载新图先停旧动画循环；不取消在途 glycin 帧请求。 */
+        this.view.set_animation (null);
         this.cancel_pending ();
 
         var request_cancellable = new GLib.Cancellable ();
@@ -483,6 +562,8 @@ public class Window : Adw.ApplicationWindow {
             return;
         }
 
+        /* 旧动画立即停止调度；迟到帧由 ImageView 按代号丢弃。 */
+        this.view.set_animation (null);
         this.cancel_pending ();
         var request_cancellable = new GLib.Cancellable ();
         this.cancellable = request_cancellable;
@@ -572,9 +653,19 @@ public class Window : Adw.ApplicationWindow {
 
     private void apply_result (ImageP.LoadResult result, GLib.File file) {
         debug ("Applied image: %s", file.get_basename ());
+        this.current_name = file.get_basename () ?? "";
         this.view.texture = result.texture;
         /* 同值写入让 FIT 依据新纹理重算；ORIGINAL/FREE 保持既有语义。 */
         this.view.zoom_mode = this.view.zoom_mode;
+
+        ImageP.Animation? animation = result.animation;
+        if (result.is_animated && animation != null) {
+            this.view.set_animation (animation);
+        } else {
+            /* 静态图（含无 glycin 构建的动图首帧）不启动帧循环。 */
+            this.view.set_animation (null);
+        }
+
         this.update_status (result, file);
         this.empty_state.set_visible (false);
         this.update_action_sensitivity ();
@@ -820,6 +911,15 @@ public class Window : Adw.ApplicationWindow {
         return true;
     }
 
+    private void on_animation_failed () {
+        if (this.is_closed) {
+            return;
+        }
+
+        string name = this.current_name;
+        this.show_error (_ ("Failed to decode animation frame: %s").printf (name));
+    }
+
     private void on_zoom_changed (double zoom) {
         debug ("Zoom changed: %.4f", zoom);
         string percentage = "%d%%".printf ((int) (zoom * 100.0 + 0.5));
@@ -838,6 +938,7 @@ public class Window : Adw.ApplicationWindow {
     private bool on_close_request () {
         this.is_closed = true;
         this.clear_after_paint ();
+        this.view.set_animation (null);
         this.cancel_pending ();
         return false;
     }

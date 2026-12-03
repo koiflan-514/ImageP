@@ -49,22 +49,38 @@ public class LoadResult : GLib.Object {
         get { return this.result_file_size; }
     }
 
+    /** 首帧 delay_us > 0 且构建启用 glycin 时为 true。 */
+    public bool is_animated {
+        get { return this.result_is_animated; }
+    }
+
+    /** 动图帧流；静态图或无 glycin 构建时为 null。 */
+    public ImageP.Animation? animation {
+        get { return this.result_animation; }
+    }
+
     private Gdk.Texture result_texture;
     private int result_width;
     private int result_height;
     private string result_format_name;
     private int64 result_file_size;
+    private bool result_is_animated;
+    private ImageP.Animation? result_animation;
 
     internal LoadResult (Gdk.Texture texture,
                          int width,
                          int height,
                          string format_name,
-                         int64 file_size) {
+                         int64 file_size,
+                         bool is_animated = false,
+                         ImageP.Animation? animation = null) {
         this.result_texture = texture;
         this.result_width = width;
         this.result_height = height;
         this.result_format_name = format_name;
         this.result_file_size = file_size;
+        this.result_is_animated = is_animated;
+        this.result_animation = animation;
     }
 }
 
@@ -95,8 +111,17 @@ public class ImageLoader : GLib.Object {
         internal int width;
         internal int height;
         internal int64 file_size;
+        internal string content_type;
         internal int error_code;
         internal string error_message;
+
+#if HAVE_GLYCIN
+        /* glycin 单遍加载产物；仅动画候选格式使用。 */
+        internal Gly.Loader? gly_loader;
+        internal Gly.Image? gly_image;
+        internal Gly.Frame? first_frame;
+        internal int64 first_delay_us;
+#endif
 
         public Request (uint generation, GLib.File file,
                         GLib.Cancellable? caller_cancellable) {
@@ -110,8 +135,15 @@ public class ImageLoader : GLib.Object {
             this.width = 0;
             this.height = 0;
             this.file_size = 0;
+            this.content_type = "";
             this.error_code = -1;
             this.error_message = "";
+#if HAVE_GLYCIN
+            this.gly_loader = null;
+            this.gly_image = null;
+            this.first_frame = null;
+            this.first_delay_us = 0;
+#endif
         }
 
         public bool is_cancelled () {
@@ -215,6 +247,43 @@ public class ImageLoader : GLib.Object {
             throw new ImageP.LoaderError.DECODE ("%s", request.error_message);
         }
 
+#if HAVE_GLYCIN
+        if (request.first_frame != null) {
+            Gdk.Texture gly_texture =
+                GlyGtk4.frame_get_texture (request.first_frame);
+            bool is_animated = request.first_delay_us > 0;
+            ImageP.Animation? animation = null;
+            if (is_animated) {
+                var gly_image = request.gly_image;
+                var gly_loader = request.gly_loader;
+                if (gly_image == null || gly_loader == null) {
+                    throw new ImageP.LoaderError.DECODE (
+                        "glycin animation handle missing after load");
+                }
+
+                animation = new ImageP.Animation (gly_image, gly_loader,
+                                                  request.first_delay_us);
+            }
+
+            /* 纹理不再需要 Frame；Image/Loader 由 Animation 持有。 */
+            request.first_frame = null;
+            request.gly_image = null;
+            request.gly_loader = null;
+
+            if (request.is_cancelled () ||
+                request.generation != this.latest_generation) {
+                throw new ImageP.LoaderError.CANCELLED (
+                    "load cancelled before delivery");
+            }
+
+            return new ImageP.LoadResult (gly_texture, request.width,
+                                          request.height,
+                                          request.format_name,
+                                          request.file_size,
+                                          is_animated, animation);
+        }
+#endif
+
         if (request.pixbuf == null) {
             throw new ImageP.LoaderError.DECODE ("decoder produced no pixels");
         }
@@ -292,6 +361,13 @@ public class ImageLoader : GLib.Object {
             }
         }
 
+#if HAVE_GLYCIN
+        /* APNG 作为动画能力补充；系统 gdk-pixbuf 枚举通常不包含 image/apng。 */
+        if (!ImageP.ImageLoader.contains_mime (result, "image/apng")) {
+            result += "image/apng";
+        }
+#endif
+
         return result;
     }
 
@@ -310,7 +386,7 @@ public class ImageLoader : GLib.Object {
         GLib.FileInfo info;
         try {
             info = request.file.query_info (
-                "standard::size,standard::type,access::can-read",
+                "standard::size,standard::type,standard::content-type,access::can-read",
                 GLib.FileQueryInfoFlags.NONE,
                 request.internal_cancellable);
         } catch (GLib.Error e) {
@@ -329,11 +405,24 @@ public class ImageLoader : GLib.Object {
         }
 
         request.file_size = info.get_size ();
+        string? content_type = info.get_content_type ();
+        request.content_type = content_type != null ? content_type : "";
 
         if (!info.get_attribute_boolean ("access::can-read")) {
             request.fail (ImageP.LoaderError.IO, "file is not readable");
             return;
         }
+
+#if HAVE_GLYCIN
+        /*
+         * 动画候选格式走 glycin 单遍加载：一次取得首帧与动画句柄。静态格式
+         * （PNG/JPEG/TIFF 等）仍走下方 PixbufLoader 路径，行为与性能不变。
+         */
+        if (ImageP.ImageLoader.is_glycin_animation_candidate (request)) {
+            this.decode_glycin (request);
+            return;
+        }
+#endif
 
         GLib.FileInputStream input;
         try {
@@ -372,6 +461,129 @@ public class ImageLoader : GLib.Object {
         request.pixbuf = pixbuf;
         request.pixbuf_loader = loader;
     }
+
+#if HAVE_GLYCIN
+    /**
+     * glycin 单遍加载动画候选格式。
+     *
+     * 在工作线程同步完成：新建一次性 Loader → 首帧。产物（Image / Frame）
+     * 交给主线程后再取得纹理并判定静态；本方法不向 glycin 传 cancellable，
+     * 取消只在返回前后做逻辑丢弃。
+     */
+    private void decode_glycin (ImageP.ImageLoader.Request request) {
+        var loader = new Gly.Loader (request.file);
+
+        Gly.Image image;
+        try {
+            image = loader.load ();
+        } catch (Gly.LoaderError e) {
+            request.fail (ImageP.ImageLoader.map_glycin_code (e.code), e.message);
+            return;
+        } catch (GLib.Error e) {
+            request.fail (ImageP.ImageLoader.map_glycin_generic_code (e),
+                          e.message);
+            return;
+        }
+
+        if (request.is_cancelled ()) {
+            request.fail (ImageP.LoaderError.CANCELLED, "load cancelled");
+            return;
+        }
+
+        Gly.Frame frame;
+        try {
+            frame = image.next_frame ();
+        } catch (Gly.LoaderError e) {
+            request.fail (ImageP.ImageLoader.map_glycin_code (e.code), e.message);
+            return;
+        } catch (GLib.Error e) {
+            request.fail (ImageP.ImageLoader.map_glycin_generic_code (e),
+                          e.message);
+            return;
+        }
+
+        if (request.is_cancelled ()) {
+            request.fail (ImageP.LoaderError.CANCELLED, "load cancelled");
+            return;
+        }
+
+        request.gly_loader = loader;
+        request.gly_image = image;
+        request.first_frame = frame;
+        request.first_delay_us = frame.get_delay ();
+        request.width = (int) image.get_width ();
+        request.height = (int) image.get_height ();
+        request.format_name = ImageP.ImageLoader.short_format_name (
+            image.get_mime_type ());
+    }
+
+    /**
+     * 判断文件是否应走 glycin 单遍加载。
+     *
+     * 以内容类型为主、扩展名为兜底，仅覆盖实测具备动画能力的格式
+     * （GIF / WebP / AVIF / JXL / APNG）。静态 PNG/JPEG 等不会进入此路径。
+     */
+    private static bool is_glycin_animation_candidate (
+            ImageP.ImageLoader.Request request) {
+        string content_type = request.content_type.casefold ();
+        if (content_type == "image/gif" ||
+            content_type == "image/webp" ||
+            content_type == "image/avif" ||
+            content_type == "image/jxl" ||
+            content_type == "image/apng") {
+            return true;
+        }
+
+        string? name = request.file.get_basename ();
+        if (name == null) {
+            return false;
+        }
+
+        string? extension = ImageP.ImageLoader.extension_of (name);
+        if (extension == null) {
+            return false;
+        }
+
+        string folded = extension.casefold ();
+        return folded == "gif" || folded == "webp" || folded == "avif" ||
+               folded == "jxl" || folded == "apng";
+    }
+
+    private static int map_glycin_code (int code) {
+        if (code == Gly.LoaderError.UNKNOWN_IMAGE_FORMAT) {
+            return ImageP.LoaderError.UNSUPPORTED_FORMAT;
+        }
+
+        return ImageP.LoaderError.DECODE;
+    }
+
+    private static int map_glycin_generic_code (GLib.Error error) {
+        if (error is GLib.IOError) {
+            return ImageP.LoaderError.IO;
+        }
+
+        return ImageP.LoaderError.DECODE;
+    }
+
+    /** 把 glycin MIME 转为状态条使用的短格式名，如 image/gif → gif。 */
+    private static string short_format_name (string mime_type) {
+        string name = mime_type;
+        if (name.has_prefix ("image/")) {
+            name = name.substring (6);
+        }
+
+        int plus = name.index_of_char ('+');
+        if (plus > 0) {
+            name = name.substring (0, plus);
+        }
+
+        if (name.has_prefix ("x-")) {
+            name = name.substring (2);
+        }
+
+        return name;
+    }
+#endif
 
     /**
      * 流式解码全部文件内容到 loader。
@@ -491,6 +703,12 @@ public class ImageLoader : GLib.Object {
         }
 
         string folded = extension.casefold ();
+#if HAVE_GLYCIN
+        if (folded == "apng") {
+            return true;
+        }
+#endif
+
         var formats = Gdk.Pixbuf.get_formats ();
         foreach (unowned Gdk.PixbufFormat format in formats) {
             if (format.is_disabled ()) {
@@ -513,6 +731,12 @@ public class ImageLoader : GLib.Object {
         }
 
         string folded = content_type.casefold ();
+#if HAVE_GLYCIN
+        if (folded == "image/apng") {
+            return true;
+        }
+#endif
+
         var formats = Gdk.Pixbuf.get_formats ();
         foreach (unowned Gdk.PixbufFormat format in formats) {
             if (format.is_disabled ()) {

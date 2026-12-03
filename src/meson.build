@@ -7,7 +7,10 @@ endif
 imagep_config = configure_file(
     input: 'config.vala.in',
     output: 'config.vala',
-    configuration: {'LOCALEDIR': imagep_localedir},
+    configuration: {
+        'LOCALEDIR': imagep_localedir,
+        'VERSION': meson.project_version(),
+    },
 )
 
 imagep_sources = files(
@@ -18,6 +21,7 @@ imagep_sources = files(
     'window.vala',
     'image-view.vala',
     'image-loader.vala',
+    'animation.vala',
     'image-list.vala',
     'i18n.vala',
 )
@@ -27,4 +31,5 @@ executable('imagep',
            imagep_sources,
            dependencies: imagep_deps,
            vala_args: imagep_vala_args,
+           c_args: imagep_c_args,
            install: true)

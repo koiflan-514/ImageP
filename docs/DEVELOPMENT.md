@@ -10,7 +10,7 @@
 
 ImageP 是一个轻量图片查看器：GTK4 + Vala，仅支持 Linux Wayland。
 应用 ID 为 `io.github.imagep.ImageP`，可执行文件为 `imagep`，Vala 命名空间为
-`ImageP`，版本 `0.1.0`，许可证 `GPL-3.0-or-later`。
+`ImageP`，版本 `0.2.0`，许可证 `GPL-3.0-or-later`。
 
 ---
 
@@ -25,7 +25,8 @@ ImageP 是一个轻量图片查看器：GTK4 + Vala，仅支持 Linux Wayland。
 | glib / gio / gobject | 2.76 | 基础库 |
 | gtk4 | 4.12 | UI 工具包 |
 | libadwaita-1 | 1.4 | GNOME 风格控件 |
-| gdk-pixbuf | 随 GTK4 | 图片解码；格式取决于已安装 loader |
+| gdk-pixbuf | 随 GTK4 | 静态图片解码；格式取决于已安装 loader |
+| glycin-2 / glycin-gtk4-2（可选） | 2.0 | 动图帧播放与 APNG；两者同时存在才启用，可降级 |
 | gettext | — | 构建期 `xgettext` / `msgfmt`，用于生成 POT 与编译 `.mo` |
 | pkg-config | — | 依赖探测 |
 
@@ -70,6 +71,10 @@ sudo apt install valac meson ninja-build libgtk-4-dev libadwaita-1-dev gettext
 sudo dnf install vala meson ninja-build gtk4-devel libadwaita-devel gettext
 ```
 
+动图播放是可选功能：需要提供 `glycin-2.pc` 与 `glycin-gtk4-2.pc` 的
+glycin 2.x 开发包（参考环境为 2.2.6）。缺失时默认 `-Dglycin=auto` 会自动
+降级为静态首帧，构建不会失败。
+
 安装后建议核对版本：
 
 ```bash
@@ -81,7 +86,14 @@ pkg-config --modversion glib-2.0
 ```
 
 `pkg-config` 必须能返回 `gtk4 >= 4.12` 与 `libadwaita-1 >= 1.4`，否则
-`meson setup` 会直接失败。
+`meson setup` 会直接失败。动图播放另需：
+
+```bash
+pkg-config --modversion glycin-2 glycin-gtk4-2
+```
+
+两者都必须存在；`glycin-gtk4-2` 的 `deps` 不包含 `glycin-2`，Meson/valac
+需要同时拿到两个模块。
 
 ---
 
@@ -121,6 +133,42 @@ meson setup --reconfigure build
 meson setup --wipe build
 ```
 
+### 4.1 glycin 动画后端与降级构建
+
+`glycin` 是 Meson feature 选项（`meson_options.txt`），控制动图播放：
+
+```bash
+# 默认：探测 glycin-2 + glycin-gtk4-2，缺失时自动降级（静态首帧）
+meson setup build
+
+# 强制启用：依赖缺失时 configure 直接失败
+meson setup build -Dglycin=enabled
+
+# 完全禁用：不探测依赖，所有图片走静态 PixbufLoader
+meson setup build -Dglycin=disabled
+```
+
+语义：
+
+- 仅当两个 pkg-config 模块 `glycin-2` 与 `glycin-gtk4-2` **同时**存在时，
+  `have_glycin` 为真；Vala 侧得到 `-D HAVE_GLYCIN`，启用
+  `src/animation.vala` 的帧 API 与 `ImageLoader` 的动画分流。
+- 启用后只有具备动画能力的格式（GIF / WebP / AVIF / JXL / APNG）走
+  `Gly.Loader`，首帧 `delay_us == 0` 时仍按静态处理；PNG/JPEG 等静态格式
+  保持 `Gdk.PixbufLoader` 路径，行为与性能不变。
+- 禁用或依赖缺失时，动图显示静态首帧，`LoadResult.is_animated == false`、
+  `animation == null`，不崩溃、不影响导航/缩放。
+- 单元测试会跟随该选项变化：启用时 24 个用例（含 3 个动画用例与 1 个
+  APNG 目录过滤用例），禁用时 20 个用例。
+
+降级构建与测试（可放在仓库外目录，避免污染主构建）：
+
+```bash
+meson setup /tmp/imagep-noglycin -Dglycin=disabled
+ninja -C /tmp/imagep-noglycin
+meson test -C /tmp/imagep-noglycin
+```
+
 ---
 
 ## 5. 运行
@@ -135,7 +183,7 @@ meson setup --wipe build
 
 说明：
 
-- 接受 0 个或 1 个文件参数；多于 1 个时只用第一个（v0.1 不支持批量）。
+- 接受 0 个或 1 个文件参数；多于 1 个时只用第一个（v0.2 不支持批量）。
 - 相对路径按当前工作目录解析；`~` 由 shell 展开。
 - 参数为目录、文件不存在或无法解码时，窗口仍会启动并按 SPEC FR-10 弹出
   Toast，不会以非零退出码拒绝启动。
@@ -431,8 +479,9 @@ ImageP/
 │   ├── i18n.vala                   # GETTEXT_PACKAGE 与 _()
 │   ├── application.vala            # ImageP.Application : Adw.Application
 │   ├── window.vala                 # ImageP.Window : Adw.ApplicationWindow
-│   ├── image-view.vala             # ImageP.ImageView : Gtk.Widget
+│   ├── image-view.vala             # ImageP.ImageView : Gtk.Widget（含帧循环）
 │   ├── image-loader.vala           # ImageP.ImageLoader : GLib.Object
+│   ├── animation.vala              # ImageP.Animation : glycin 帧流
 │   └── image-list.vala             # ImageP.ImageList : GLib.Object
 ├── po/
 │   ├── meson.build                 # i18n.gettext('imagep')
@@ -468,9 +517,10 @@ ImageP/
 | --- | --- |
 | `ImageP.Application` | 应用生命周期、单实例、GActions、Wayland 检查、About/快捷键窗口 |
 | `ImageP.Window` | 窗口布局、HeaderBar、状态条、Toast、快捷键与文件打开 |
-| `ImageP.ImageView` | 自绘 `snapshot`、缩放/平移手势与锚点计算 |
-| `ImageP.ImageLoader` | 工作线程解码 `Gdk.Pixbuf`，主线程生成 `Gdk.Texture`，`GCancellable` |
-| `ImageP.ImageList` | 同目录枚举、过滤、自然排序、循环导航 |
+| `ImageP.ImageView` | 自绘 `snapshot`、缩放/平移手势与锚点计算；动图帧定时与预取 |
+| `ImageP.ImageLoader` | 工作线程解码 `Gdk.Pixbuf`（或 glycin 动画回顾），主线程生成 `Gdk.Texture`，`GCancellable` |
+| `ImageP.Animation` | 封装 glycin `Image`/`Frame` 帧流，串行请求、错误归一化 |
+| `ImageP.ImageList` | 同目录枚举、过滤（含 glycin 动画扩展名）、自然排序、循环导航 |
 
 更详细的模块契约见 [ARCHITECTURE.md](ARCHITECTURE.md)。
 

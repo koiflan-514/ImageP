@@ -8,7 +8,7 @@ msgid ""
 msgstr ""
 "Project-Id-Version: imagep\n"
 "Report-Msgid-Bugs-To: \n"
-"POT-Creation-Date: 2026-12-03 13:29+0800\n"
+"POT-Creation-Date: 2026-12-03 15:10+0800\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "Language-Team: LANGUAGE <LL@li.org>\n"
@@ -17,149 +17,155 @@ msgstr ""
 "Content-Type: text/plain; charset=CHARSET\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-#: src/application.vala:196
-msgid "Version 0.1.0"
+#: src/application.vala:197
+#, c-format
+msgid "Version %s"
 msgstr ""
 
-#: src/application.vala:200
+#: src/application.vala:201
 msgid "A lightweight image viewer for Wayland."
 msgstr ""
 
-#: src/application.vala:211
+#: src/application.vala:212
 msgid "Licensed under the GNU General Public License v3.0 or later."
 msgstr ""
 
-#: src/application.vala:215 src/window.vala:275
+#: src/application.vala:216 src/window.vala:278
 msgid "About ImageP"
 msgstr ""
 
-#: src/application.vala:238
+#: src/application.vala:239
 msgid "Open file"
 msgstr ""
 
-#: src/application.vala:239
+#: src/application.vala:240
 msgid "Next image"
 msgstr ""
 
-#: src/application.vala:240
+#: src/application.vala:241
 msgid "Previous image"
 msgstr ""
 
-#: src/application.vala:241
+#: src/application.vala:242
 msgid "Zoom in"
 msgstr ""
 
-#: src/application.vala:242
+#: src/application.vala:243
 msgid "Zoom out"
 msgstr ""
 
-#: src/application.vala:243
+#: src/application.vala:244
 msgid "Original size (100%)"
 msgstr ""
 
-#: src/application.vala:244
+#: src/application.vala:245
 msgid "Fit to window"
 msgstr ""
 
-#: src/application.vala:245
+#: src/application.vala:246
 msgid "Toggle fullscreen"
 msgstr ""
 
-#: src/application.vala:246
+#: src/application.vala:247
 msgid "Leave fullscreen"
 msgstr ""
 
-#: src/application.vala:247
+#: src/application.vala:248
 msgid "Keyboard shortcuts"
 msgstr ""
 
-#: src/application.vala:248 src/window.vala:276
+#: src/application.vala:249 src/window.vala:279
 msgid "Quit"
 msgstr ""
 
-#: src/application.vala:272 src/window.vala:274
+#: src/application.vala:273 src/window.vala:277
 msgid "Keyboard Shortcuts"
 msgstr ""
 
-#: src/window.vala:62 src/window.vala:629
+#: src/window.vala:62 src/window.vala:720
 msgid "No image"
 msgstr ""
 
-#: src/window.vala:237
+#: src/window.vala:240
 msgid "Open file (Ctrl+O)"
 msgstr ""
 
-#: src/window.vala:242
+#: src/window.vala:245
 msgid "Previous image (Left)"
 msgstr ""
 
-#: src/window.vala:246
+#: src/window.vala:249
 msgid "Next image (Right)"
 msgstr ""
 
-#: src/window.vala:273
+#: src/window.vala:276
 msgid "Fullscreen"
 msgstr ""
 
-#: src/window.vala:280
+#: src/window.vala:283
 msgid "Main menu"
 msgstr ""
 
-#: src/window.vala:294
+#: src/window.vala:297
 msgid "Open an image to start viewing"
 msgstr ""
 
-#: src/window.vala:298
+#: src/window.vala:301
 msgid "Press Ctrl+O or drag an image here"
 msgstr ""
 
-#: src/window.vala:302 src/window.vala:717
+#: src/window.vala:305 src/window.vala:808
 msgid "Open Image"
 msgstr ""
 
-#: src/window.vala:419 src/window.vala:565
+#: src/window.vala:498 src/window.vala:646
 #, c-format
 msgid "Cannot read file: %s"
 msgstr ""
 
-#: src/window.vala:567
+#: src/window.vala:648
 #, c-format
 msgid "Unsupported image format: %s"
 msgstr ""
 
-#: src/window.vala:569
+#: src/window.vala:650
 #, c-format
 msgid "Failed to decode image: %s"
 msgstr ""
 
-#: src/window.vala:703
+#: src/window.vala:794
 msgid "Images"
 msgstr ""
 
-#: src/window.vala:709
+#: src/window.vala:800
 msgid "All files"
 msgstr ""
 
-#: src/window.vala:739
+#: src/window.vala:830
 msgid "Cannot open file chooser"
 msgstr ""
 
-#: src/window.vala:826
+#: src/window.vala:920
+#, c-format
+msgid "Failed to decode animation frame: %s"
+msgstr ""
+
+#: src/window.vala:926
 #, c-format
 msgid "Zoom in (%s)"
 msgstr ""
 
-#: src/window.vala:827
+#: src/window.vala:927
 #, c-format
 msgid "Zoom out (%s)"
 msgstr ""
 
-#: src/window.vala:828
+#: src/window.vala:928
 #, c-format
 msgid "Fit to window (%s)"
 msgstr ""
 
-#: src/window.vala:830
+#: src/window.vala:930
 #, c-format
 msgid "Original size (%s)"
 msgstr ""

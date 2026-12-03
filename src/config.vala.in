@@ -13,4 +13,9 @@ namespace ImageP {
  */
 public const string LOCALEDIR = "@LOCALEDIR@";
 
+/**
+ * 应用版本，来自 Meson project(version:)；About 窗口与文档发布信息共用。
+ */
+public const string VERSION = "@VERSION@";
+
 }

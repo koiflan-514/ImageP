@@ -476,6 +476,44 @@ private void test_no_directory_monitoring () {
     }
 }
 
+#if HAVE_GLYCIN
+/**
+ * L1-LIST-13：启用 glycin 时，gdk-pixbuf 未枚举的 .apng 也进入列表。
+ *
+ * 该用例只在 `-Dglycin=enabled/auto` 且依赖可用时编译并注册；无 glycin
+ * 构建保持原有过滤行为（.apng 不被接受）。
+ */
+private void test_apng_supported_with_glycin () {
+    string directory = "";
+    try {
+        directory = make_tmp_dir ("list13");
+        write_text_file (directory, "a.png", "x");
+        write_text_file (directory, "b.APNG", "x");
+
+        GLib.assert_true (ImageP.ImageList.is_supported_name ("b.apng"));
+        GLib.assert_true (ImageP.ImageList.is_supported_name ("b.APNG"));
+        GLib.assert_true (ImageP.ImageList.is_supported_file (
+            GLib.File.new_for_path (
+                GLib.Path.build_filename (directory, "b.APNG"))));
+
+        GLib.File target = GLib.File.new_for_path (
+            GLib.Path.build_filename (directory, "a.png"));
+        var list = new ImageP.ImageList ();
+        GLib.assert_true (open_list (list, target));
+
+        GLib.assert_cmpint (list.count, GLib.CompareOperator.EQ, 2);
+        GLib.assert_cmpstr (name_at (list, 0), GLib.CompareOperator.EQ, "a.png");
+        GLib.assert_cmpstr (name_at (list, 1), GLib.CompareOperator.EQ, "b.APNG");
+    } catch (GLib.Error e) {
+        GLib.assert_no_error (e);
+    } finally {
+        if (directory != "") {
+            remove_tree (directory);
+        }
+    }
+}
+#endif
+
 /**
  * 测试入口。
  *
@@ -496,5 +534,8 @@ int main (string[] args) {
     GLib.Test.add_func ("/image-list/L1-LIST-10", test_wrap_backward);
     GLib.Test.add_func ("/image-list/L1-LIST-11", test_insert_filtered_current);
     GLib.Test.add_func ("/image-list/L1-LIST-12", test_no_directory_monitoring);
+#if HAVE_GLYCIN
+    GLib.Test.add_func ("/image-list/L1-LIST-13", test_apng_supported_with_glycin);
+#endif
     return GLib.Test.run ();
 }

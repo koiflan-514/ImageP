@@ -24,7 +24,7 @@
 | 应用 ID | `io.github.imagep.ImageP` |
 | 可执行文件 | `imagep` |
 | Vala 命名空间 | `ImageP` |
-| 版本 | `0.1.0`（SemVer） |
+| 版本 | `0.2.0`（SemVer） |
 | 许可证 | GPL-3.0-or-later |
 | 平台 | Linux + Wayland（不支持 X11） |
 | UI 技术 | GTK4 + libadwaita，Vala 代码构建，无 Blueprint |
@@ -32,7 +32,8 @@
 | i18n | 启用；UI 文案经 `_()` + gettext，提供英语与 `zh_CN` |
 
 依赖下限：glib/gio/gobject ≥ 2.76、gtk4 ≥ 4.12、libadwaita-1 ≥ 1.4、
-valac ≥ 0.56、meson ≥ 1.0、ninja。不得引入上述之外的运行时库。
+valac ≥ 0.56、meson ≥ 1.0、ninja。动图播放可选依赖 glycin-2 与
+glycin-gtk4-2 ≥ 2.0；除这一可降级的动画后端外，不得引入上述之外的运行时库。
 
 ---
 

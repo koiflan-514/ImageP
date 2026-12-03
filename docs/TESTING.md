@@ -53,8 +53,11 @@ meson test -C build test-image-loader
 | L1-LIST-10 | 循环：首张后退 | 3 张图，定位第一张后调用 `previous ()` | 返回 true，到索引 2 |
 | L1-LIST-11 | 当前文件不在列表 | 目录过滤后不含当前文件 | 当前文件被插入列表且索引有效（SPEC FR-04 第 5 条） |
 | L1-LIST-12 | 不实时监控 | 枚举完成后向目录新增 `c.png` | 列表不包含 `c.png` |
+| L1-LIST-13 | APNG 目录过滤（glycin 门控） | glycin 构建中，目录含 `a.png` 与 `b.APNG` | `.apng`/`.APNG` 被接受并进入列表；无 glycin 构建不注册该用例 |
 
-说明：受支持格式由 `Gdk.Pixbuf.get_formats ()` 在运行时决定。测试应优先使用
+说明：受支持格式由 `Gdk.Pixbuf.get_formats ()` 在运行时决定；启用 glycin 时
+另叠加其动画扩展名（`gif/webp/avif/jxl/apng`），因此 `.apng` 只在 glycin
+构建中进入目录列表。L1-LIST-13 用 Vala 预处理 `#if HAVE_GLYCIN` 门控。测试应优先使用
 当前环境必然支持的 PNG，并以不可识别的 `.txt`、`.pdf` 作为过滤输入。
 
 `ImageList.open ()` 的参数是文件。L1-LIST-07 通过直接打开空目录本身验证：
@@ -78,6 +81,14 @@ meson test -C build test-image-loader
 | L1-LOAD-06 | 正常解码尺寸 | 程序生成 64×48 临时 PNG（`Gdk.Pixbuf` 保存），加载 | 返回 `ImageP.LoadResult`；`texture` 非空，`width == 64`，`height == 48` |
 | L1-LOAD-07 | 取消不误报 | 取消请求后捕获错误，并检查调用方令牌 | 错误为取消（`ImageP.LoaderError.CANCELLED` 或 `GLib.IOError.CANCELLED`），不得映射为 `DECODE` 或 `UNSUPPORTED_FORMAT`；`cancellable.is_cancelled ()` 仍为 true |
 | L1-LOAD-08 | 重复加载 | 连续加载同一有效文件两次 | 两次均成功，无共享状态导致的崩溃或重复回调 |
+| L1-ANIM-01 | 双帧 GIF（glycin 门控） | 加载 2 帧/4×4/每帧 100ms 的内嵌 GIF | `is_animated == true`、`animation != null`；`next_frame()` 返回非空纹理且 `delay_us > 0` |
+| L1-ANIM-02 | 单帧 GIF（glycin 门控） | 加载单帧 GIF | `is_animated == false`、`animation == null`；不再请求第二帧 |
+| L1-ANIM-03 | 损坏 GIF（glycin 门控） | 加载截断的 GIF | 归一化为 `ImageP.LoaderError.DECODE`，不崩溃 |
+
+说明：L1-ANIM-01..03 只在 glycin 构建中编译并注册；运行前用
+`Gly.Loader.get_mime_types ()` 确认当前 glycin 支持 `image/gif`，不支持时
+跳过动画用例。启用 glycin 的构建共 24 个用例（13 list + 11 loader），
+`-Dglycin=disabled` 构建共 20 个（12 list + 8 loader）。
 
 `ImageLoader.load ()` 的公开契约声明抛出 `ImageP.LoaderError`。除取消外，所有失败
 （IO、格式、解码）都必须归一化为 `ImageP.LoaderError`，不得抛出 `GLib.IOError`。
@@ -123,6 +134,7 @@ pixbuf.save (path, "png");
 | L1-LIST-10 |  |  |
 | L1-LIST-11 |  |  |
 | L1-LIST-12 |  |  |
+| L1-LIST-13（glycin） |  |  |
 | L1-LOAD-01 |  |  |
 | L1-LOAD-02 |  |  |
 | L1-LOAD-03 |  |  |
@@ -131,6 +143,9 @@ pixbuf.save (path, "png");
 | L1-LOAD-06 |  |  |
 | L1-LOAD-07 |  |  |
 | L1-LOAD-08 |  |  |
+| L1-ANIM-01（glycin） |  |  |
+| L1-ANIM-02（glycin） |  |  |
+| L1-ANIM-03（glycin） |  |  |
 
 ---
 
@@ -151,6 +166,11 @@ L2 必须在**真实 Wayland 会话**（基准为 niri）中执行。X11 或 XWa
 - 1 张 4K JPEG（3840×2160，≤ 5 MB）。
 - 1 个损坏的 `.jpg`、1 个 `.txt`、1 个 `.pdf`、1 个空 `.png`。
 - 1 个包含非图片文件与隐藏文件的目录。
+- 动图专项：多帧 GIF（≥3 帧）、动画 WebP、动画 AVIF、APNG、单帧 GIF
+  （首帧 `delay_us == 0`）、包含损坏帧的 GIF；另备同一动图的静态 PNG
+  作为导航目标。
+- 动图播放需在启用 glycin 的构建中测试；另用 `-Dglycin=disabled` 构建
+  验证降级首帧行为。
 
 ### 2.2 检查清单
 
@@ -191,6 +211,13 @@ L2 必须在**真实 Wayland 会话**（基准为 niri）中执行。X11 或 XWa
 | M-33 | F1 帮助 | 按 `F1` | 显示完整 11 组快捷键；关闭后图片/缩放/全屏状态不变 | ☐ |
 | M-34 | Ctrl+Q | 按 `Ctrl+Q` | 应用退出；再次启动正常 | ☐ |
 | M-35 | 键盘可完成全部操作 | 全程不使用鼠标，完成打开、导航、缩放、全屏、退出 | 所有功能可访问；焦点/快捷键无冲突 | ☐ |
+| M-36 | 动图循环播放 | 打开多帧 GIF / 动画 WebP / 动画 AVIF / APNG | 自动逐帧播放；到末帧后回到首帧持续循环；状态条格式与尺寸正确 | ☐ |
+| M-37 | Ctrl 按住冻结/松开恢复 | 动图播放中按住 `Ctrl`，观察若干秒；松开 `Ctrl` | 按住期间画面冻结且无帧切换；松开后从当前帧继续计时播放，不追赶错过的帧 | ☐ |
+| M-38 | 播放中缩放平移 | 动图播放中缩放到 200% 并拖动平移，继续观察 | 后续帧继续替换；`zoom` 与 `pan` 保持不变，无跳变 | ☐ |
+| M-39 | 导航停止旧动画 | 动图 A 播放中按 `→` 到静态图 B | A 的帧循环立即停止；B 正常显示；B 上无 A 的迟到帧闪现 | ☐ |
+| M-40 | 损坏帧 toast | 播放含损坏帧的动图，直到该帧 | 弹 `Failed to decode animation frame: <name>` Toast；画面停在上一有效帧；进程存活、可继续导航 | ☐ |
+| M-41 | 单帧 GIF 静态 | 打开单帧 GIF | 按静态图显示首帧；无循环、无 toast；缩放/导航正常 | ☐ |
+| M-42 | 无 glycin 降级 | `-Dglycin=disabled` 构建打开多帧 GIF | 显示静态首帧；无 toast、无帧循环；缩放、导航与退出正常 | ☐ |
 
 ### 2.3 快捷键逐项检查（M-25）
 
@@ -227,7 +254,7 @@ L2 必须在**真实 Wayland 会话**（基准为 niri）中执行。X11 或 XWa
 
 | 层级 | 必测项 | 通过 | 失败 | 是否阻塞发布 | 测试人 |
 | --- | --- | --- | --- | --- | --- |
-| L2 | M-01 … M-35 |  |  |  |  |
+| L2 | M-01 … M-42 |  |  |  |  |
 
 失败项记录：
 
@@ -427,6 +454,33 @@ ps -o rss= -p "$pid"   # 单位 KiB
 - 注意：RSS 不包含全部 GPU 纹理占用；必要时结合 `valgrind --tool=massif`
   （仅 debug 构建）检查 CPU 侧泄漏，GPU 侧以代码审查与 RSS 趋势综合判断。
 
+#### P-05 动图播放内存平坦性
+
+在 glycin 构建、Release 模式下播放一段足够长的动图（建议 4K GIF ≥ 300 帧
+或循环播放 60 秒），采样 `RssAnon` / `VmRSS`：
+
+```bash
+pid="$(pgrep -n imagep)"
+for i in $(seq 1 60); do
+    ps -o rss= -p "$pid"
+    sleep 1
+done
+```
+
+通过标准：
+
+- 播放期间内存保持平坦，不随帧数线性增长；允许首帧与预取帧建立时的
+  一次性抬升。
+- 稳态至多驻留「当前帧纹理 + 一个在途预取帧」，不保留历史帧；切换图片或
+  关闭窗口后动画相关内存释放。
+- 参考实测（2026-12-03，glycin 2.2.6）：64×48 GIF 连播 600 帧父进程 RSS
+  32.9 → 34.8 MB 后持平；4K GIF GUI 约 112 MB、4K AVIF GUI 约 128 MB
+  稳定。`/tmp/opencode/animtest/4k-mem.rss` 连续采样约 179.4 MiB
+  （含 `RssFile`）平坦；详细数据见 `/tmp/opencode/imagep-anim-lab/README.md`
+  §2–§3。
+- 帧缓冲位于 glycin 沙箱子进程（bwrap），其 RSS 在 4K 播放时可能振荡
+  （约 106–198 MB），**不计入 imagep 父进程**；系统总占用需另行记录。
+
 ### 3.3 L3 通过标准
 
 - 所有指标达到阈值；任一不达标阻塞发布，除非在 CHANGELOG/发布说明中明确
@@ -442,9 +496,10 @@ ps -o rss= -p "$pid"   # 单位 KiB
 | P-02 4K 打开到显示（after-paint） | < 1 s（P90） |  |  |  |
 | P-03 空闲 CPU | < 1%（60 s 平均） |  |  |  |
 | P-04 内存 / 纹理驻留 | 21 张 4K plateau 约 145 MiB 且平坦；不随张数线性增长 |  |  |  |
+| P-05 动图播放内存 | 平坦、不随帧数增长；至多当前帧 + 一个预取帧 |  |  |  |
 
 P-02 记录必须注明使用 `image painted`（after-paint）口径；`image ready`（tick）
-仅作参考，不得作为验收数据。P-04 若包含优化前后对照，应分别记录 glibc
+仅作参考，不得作为验收数据。P-04/P-05 若包含优化前后对照，应分别记录 glibc
 `M_MMAP_THRESHOLD` 设置及 glycin 子进程是否计入系统总占用。
 
 环境记录：
@@ -463,10 +518,12 @@ P-02 记录必须注明使用 `image painted`（after-paint）口径；`image re
 
 ## 4. 发布前最小测试集合
 
-发布 `0.1.0` 前至少完成：
+发布 `0.2.0` 前至少完成：
 
-1. `meson test -C build` 全绿（L1 全部用例）。
-2. L2 全部 M-01 至 M-35 通过，其中 M-25 的快捷键逐项表全部勾选。
-3. L3 P-01 至 P-04 达标并记录原始数据。
+1. `meson test -C build` 全绿（glycin 构建 24 个 L1 用例）；
+   `-Dglycin=disabled` 构建的 20 个用例同样全绿。
+2. L2 全部 M-01 至 M-42 通过，其中 M-25 的快捷键逐项表全部勾选，
+   M-36 至 M-42 的动图项在 glycin 与无 glycin 两种构建中分别确认。
+3. L3 P-01 至 P-05 达标并记录原始数据。
 4. 在 X11 会话或移除 `WAYLAND_DISPLAY` 的环境中确认 M-32。
 5. 记录测试环境、提交哈希与测试人，归档到发布说明或仓库 issue。

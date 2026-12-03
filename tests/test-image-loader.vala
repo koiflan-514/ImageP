@@ -7,6 +7,13 @@ private class LoadOutcome : GLib.Object {
     public int callbacks = 0;
 }
 
+#if HAVE_GLYCIN
+private class FrameOutcome : GLib.Object {
+    public ImageP.Frame? frame = null;
+    public GLib.Error? error = null;
+}
+#endif
+
 private string make_tmp_dir (string tag) throws GLib.Error {
     return GLib.DirUtils.make_tmp ("imagep-" + tag + "-XXXXXX");
 }
@@ -22,6 +29,58 @@ private void write_png (string path, int width, int height) throws GLib.Error {
     pixbuf.fill (0x336699ff);
     pixbuf.save (path, "png");
 }
+
+#if HAVE_GLYCIN
+/* 内嵌测试素材：ImageMagick 生成，2 帧/4x4/每帧 100ms；单帧；截断的 GIF。 */
+private const string ANIM_TWO_FRAME_GIF =
+    "R0lGODlhBAAEAPAAAP8AAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAAAAAACwAAAAABAAEAAAC" +
+    "BISPCQUAIfkEAAAAAAAsAAAAAAQABACAAAD/AAAAAgSEjwkFADs=";
+private const string ANIM_SINGLE_FRAME_GIF =
+    "R0lGODlhBAAEAPAAAACAAAAAACH5BAAAAAAALAAAAAAEAAQAAAIEhI8JBQA7";
+private const string ANIM_BROKEN_GIF =
+    "R0lGODlhBAAEAPAAAP8AAAAAACH/C05FVFNDQVBF";
+
+private bool glycin_supports_gif () {
+    foreach (unowned string mime in Gly.Loader.get_mime_types ()) {
+        if (mime == "image/gif") {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+private void write_base64_file (string directory, string name,
+                                string encoded) throws GLib.Error {
+    string path = GLib.Path.build_filename (directory, name);
+    GLib.FileUtils.set_data (path, GLib.Base64.decode (encoded));
+}
+
+private FrameOutcome fetch_next_frame (ImageP.Animation animation) {
+    var outcome = new FrameOutcome ();
+    var loop = new GLib.MainLoop (null, false);
+    uint timeout_id = GLib.Timeout.add_seconds (10, () => {
+        loop.quit ();
+        return false;
+    });
+
+    animation.next_frame.begin (null, (obj, res) => {
+        try {
+            outcome.frame = animation.next_frame.end (res);
+        } catch (GLib.Error e) {
+            outcome.error = e;
+        }
+        loop.quit ();
+    });
+
+    loop.run ();
+    if (timeout_id != 0) {
+        GLib.Source.remove (timeout_id);
+    }
+
+    return outcome;
+}
+#endif
 
 private LoadOutcome perform_load (ImageP.ImageLoader loader,
                                   GLib.File file,
@@ -339,6 +398,95 @@ private void test_repeated_load () {
     }
 }
 
+#if HAVE_GLYCIN
+/**
+ * L1-ANIM-01：双帧 GIF 走 glycin 单遍加载，首帧 delay > 0，次帧纹理非空。
+ */
+private void test_animated_gif () {
+    string directory = "";
+    try {
+        directory = make_tmp_dir ("anim01");
+        write_base64_file (directory, "two.gif", ANIM_TWO_FRAME_GIF);
+        GLib.File target = GLib.File.new_for_path (
+            GLib.Path.build_filename (directory, "two.gif"));
+
+        var loader = new ImageP.ImageLoader ();
+        LoadOutcome outcome = perform_load (loader, target, null);
+        ImageP.LoadResult result = require_result (outcome);
+
+        GLib.assert_true (result.is_animated);
+        GLib.assert_true (result.animation != null);
+        GLib.assert_cmpint (result.texture.get_width (),
+                            GLib.CompareOperator.EQ, 4);
+        GLib.assert_cmpint (result.texture.get_height (),
+                            GLib.CompareOperator.EQ, 4);
+
+        FrameOutcome frame = fetch_next_frame ((!) result.animation);
+        GLib.assert_true (frame.error == null);
+        GLib.assert_true (frame.frame != null);
+        GLib.assert_true (((!) frame.frame).texture != null);
+        GLib.assert_true (((!) frame.frame).delay_us > 0);
+    } catch (GLib.Error e) {
+        GLib.assert_no_error (e);
+    } finally {
+        if (directory != "") {
+            remove_tree (directory);
+        }
+    }
+}
+
+/**
+ * L1-ANIM-02：单帧 GIF 按静态图处理（delay == 0），不创建 Animation。
+ */
+private void test_single_frame_gif () {
+    string directory = "";
+    try {
+        directory = make_tmp_dir ("anim02");
+        write_base64_file (directory, "one.gif", ANIM_SINGLE_FRAME_GIF);
+        GLib.File target = GLib.File.new_for_path (
+            GLib.Path.build_filename (directory, "one.gif"));
+
+        var loader = new ImageP.ImageLoader ();
+        LoadOutcome outcome = perform_load (loader, target, null);
+        ImageP.LoadResult result = require_result (outcome);
+
+        GLib.assert_false (result.is_animated);
+        GLib.assert_true (result.animation == null);
+        GLib.assert_cmpint (result.texture.get_width (),
+                            GLib.CompareOperator.EQ, 4);
+    } catch (GLib.Error e) {
+        GLib.assert_no_error (e);
+    } finally {
+        if (directory != "") {
+            remove_tree (directory);
+        }
+    }
+}
+
+/**
+ * L1-ANIM-03：损坏 GIF 归一化为 LoaderError.DECODE。
+ */
+private void test_broken_gif () {
+    string directory = "";
+    try {
+        directory = make_tmp_dir ("anim03");
+        write_base64_file (directory, "broken.gif", ANIM_BROKEN_GIF);
+        GLib.File target = GLib.File.new_for_path (
+            GLib.Path.build_filename (directory, "broken.gif"));
+
+        var loader = new ImageP.ImageLoader ();
+        LoadOutcome outcome = perform_load (loader, target, null);
+        assert_loader_error (outcome, ImageP.LoaderError.DECODE);
+    } catch (GLib.Error e) {
+        GLib.assert_no_error (e);
+    } finally {
+        if (directory != "") {
+            remove_tree (directory);
+        }
+    }
+}
+#endif
+
 /**
  * 测试入口。
  *
@@ -355,5 +503,12 @@ int main (string[] args) {
     GLib.Test.add_func ("/image-loader/L1-LOAD-06", test_decode_dimensions);
     GLib.Test.add_func ("/image-loader/L1-LOAD-07", test_cancel_not_misreported);
     GLib.Test.add_func ("/image-loader/L1-LOAD-08", test_repeated_load);
+#if HAVE_GLYCIN
+    if (glycin_supports_gif ()) {
+        GLib.Test.add_func ("/image-loader/L1-ANIM-01", test_animated_gif);
+        GLib.Test.add_func ("/image-loader/L1-ANIM-02", test_single_frame_gif);
+        GLib.Test.add_func ("/image-loader/L1-ANIM-03", test_broken_gif);
+    }
+#endif
     return GLib.Test.run ();
 }

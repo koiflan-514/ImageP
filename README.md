@@ -4,7 +4,7 @@
 
 ImageP 是一个刻意保持窄范围的原生图片查看器：单窗口、单张图片、单张全分辨率纹理，不做编辑、不做缩略图墙、不做幻灯片。启动即看，关闭即走。
 
-- 版本：`0.1.0`（SemVer）
+- 版本：`0.2.0`（SemVer）
 - App ID：`io.github.imagep.ImageP`
 - 可执行文件：`imagep`
 - 平台：仅 Linux / Wayland
@@ -18,8 +18,9 @@ ImageP 是一个刻意保持窄范围的原生图片查看器：单窗口、单�
 - **平移**：鼠标拖动；`FIT` 模式下窗口尺寸变化自动重算。
 - **适应窗口 / 原始大小**：`0` 或 `F` 适应，`1` 回到 100%，双击在两者间切换。图片小于窗口时，`FIT` 默认不放大超过 100%。
 - **全屏查看**：`F11` 进入，`Esc` 退出。
+- **动图播放**：构建启用 glycin 时，GIF、动画 WebP、动画 AVIF、APNG 等格式自动逐帧播放并无限循环；**按住 `Ctrl` 冻结当前帧，松开恢复**。未启用 glycin 的构建降级为静态首帧，不崩溃。
 - **状态信息**：文件名、序号 `i/N`、像素尺寸、文件大小、格式。
-- **异步解码**：解码在工作线程完成，切换图片时取消上一次加载，UI 不阻塞。
+- **异步解码**：解码在工作线程完成，切换图片时取消上一次加载，静态图与动图播放均不阻塞 UI。
 - **双语界面**：英语（源语言）与简体中文（`zh_CN`），跟随系统 locale；界面文案经 gettext 本地化。
 - **错误不崩溃**：加载失败以 `Adw.Toast` 呈现，应用保持可用。
 - **Wayland 强校验**：启动时强制 `GDK_BACKEND=wayland`；`WAYLAND_DISPLAY` 缺失时提前报错，并校验 `Gdk.Display` 为 `Gdk.Wayland.Display`（C：`GdkWaylandDisplay`），不满足则向 `stderr` 输出明确错误并以退出码 `1` 结束。
@@ -43,21 +44,22 @@ locale 没有对应翻译，界面回退到英语，不影响启动。系统需�
 ## 支持格式
 
 - **静态图片（随系统加载器）**：PNG、JPEG、GIF、BMP、WebP、TIFF、ICO、AVIF、HEIC、HEIF、JPEG XL（JXL）、SVG/SVGZ、QOI、OpenEXR（EXR）、DDS。
-- **动画**：GIF、动画 WebP、动画 AVIF 仅显示静态首帧；逐帧播放是非目标。
-- **当前不支持**：RAW（CR2/NEF/DNG 等）、APNG、JPEG 2000（JP2）、HDR，原因见 [docs/SPEC.md](docs/SPEC.md) 第 2.1 节。
+- **动画（启用 glycin 构建）**：GIF、动画 WebP、动画 AVIF、APNG 自动逐帧播放并无限循环；JPEG XL 也交由 glycin 探测（静态 JXL 按首帧显示）。播放中按住 `Ctrl` 暂停、松开恢复。
+- **降级行为**：`-Dglycin=disabled` 或无 glycin 依赖的构建中，动图显示静态首帧，其余功能不变。
+- **当前不支持**：RAW（CR2/NEF/DNG 等）、JPEG 2000（JP2）、HDR，原因见 [docs/SPEC.md](docs/SPEC.md) 第 2.1 节。
 
-格式集合由 `Gdk.Pixbuf.get_formats()` 在运行时枚举，**格式支持取决于系统 gdk-pixbuf 加载器**。Arch / CachyOS 上 `gdk-pixbuf2` 2.44+ 经内置 glycin 后端提供上述现代格式，通常无需额外安装 `webp-pixbuf-loader` 等插件；其他发行版以实际打包的加载器为准。
+静态格式集合由 `Gdk.Pixbuf.get_formats()` 在运行时枚举，**格式支持取决于系统 gdk-pixbuf 加载器**；启用 glycin 的构建另叠加 glycin 的动画/APNG 能力。Arch / CachyOS 上 `gdk-pixbuf2` 2.44+ 经内置 glycin 后端提供上述现代格式，通常无需额外安装 `webp-pixbuf-loader` 等插件；其他发行版以实际打包的加载器为准。
 
 ## 非目标（Non-goals）
 
-以下内容**不在** ImageP 的范围内，v0.1 明确不实现：
+以下内容**不在** ImageP 的范围内，v0.2 明确不实现：
 
 - 图像编辑：裁剪、旋转、翻转、调色、滤镜、批处理
 - 缩略图墙 / 网格视图 / 文件管理器式浏览
 - 幻灯片播放、过渡动画
 - EXIF / 元数据面板
-- 动图播放（GIF / 动画 WebP / 动画 AVIF 仅显示首帧）
-- RAW、APNG、JPEG 2000（JP2）、HDR 解码（原因见“支持格式”）
+- 按文件 loop 次数播放、逐帧步进、单帧导出、播放速度控制（glycin 不暴露 loop count，动图一律无限循环）
+- RAW、JPEG 2000（JP2）、HDR 解码（原因见“支持格式”）
 - 目录内容实时监控（文件增删需重新打开或切换）
 - X11 / Broadway / 其他后端
 - 打印、设为壁纸、分享、上传
@@ -65,7 +67,7 @@ locale 没有对应翻译，界面回退到英语，不影响启动。系统需�
 
 ## 截图
 
-> 截图占位：`docs/screenshots/main-window.png`（待 v0.1 发布前补充）。
+> 截图占位：`docs/screenshots/main-window.png`（待后续版本补充）。
 
 ```text
 ┌──────────────────────────────────────────────────────────┐
@@ -87,12 +89,15 @@ locale 没有对应翻译，界面回退到英语，不影响启动。系统需�
 | gtk4 | >= 4.12 | 4.24.2 |
 | libadwaita-1 | >= 1.4 | 1.10.0 |
 | gdk-pixbuf | 随 GTK 提供 | 2.44.8（Arch 上经 glycin 后端） |
+| glycin-2 + glycin-gtk4-2（可选） | >= 2.0 | 2.2.6 |
 | valac | >= 0.56 | 0.56.19 |
 | meson | >= 1.0 | 1.12.1 |
 | ninja | 任意可用版本 | 1.13.2 |
 | gettext（构建期） | `xgettext` / `msgfmt` | 1.0 |
 
 运行时还需要一个可用的 Wayland 合成器（实测：niri）。`GDK_BACKEND=wayland` 由程序自行设置，无需在外部环境中预设。
+
+`glycin-2` 与 `glycin-gtk4-2` 是**可选**依赖，两者同时存在才启用动图播放；任一缺失时 `-Dglycin=auto`（默认）自动降级为静态首帧，`-Dglycin=disabled` 完全不探测。静态图片始终走 `Gdk.PixbufLoader`，不依赖 glycin。
 
 Wayland 显示类型检查使用 valac 自带的 `gtk4-wayland.vapi` 与 `wayland-client.vapi`（通过 `--pkg` 传入，见 `docs/ARCHITECTURE.md` 第 9 节），不新增运行时依赖。
 
@@ -131,6 +136,7 @@ ninja -C build install
 | `Esc` | 退出全屏 |
 | `F1` | 快捷键帮助 |
 | `Ctrl+Q` | 退出 |
+| 按住 `Ctrl` | 暂停动图；松开恢复（不消费按键，不影响 `Ctrl+O` / `Ctrl+Q`） |
 
 滚轮缩放以光标位置为锚点；双击在「适应窗口」与 100% 之间切换。
 
@@ -160,6 +166,7 @@ ImageP/
 │   ├── window.vala
 │   ├── image-view.vala
 │   ├── image-loader.vala
+│   ├── animation.vala
 │   └── image-list.vala
 ├── po/
 │   ├── meson.build

@@ -89,6 +89,22 @@ public class ImageView : Gtk.Widget {
         get { return this.current_pan_y; }
     }
 
+    /**
+     * true 冻结当前帧并暂停调度；保留已预取帧，帧请求不受影响。
+     *
+     * 静态图无效果。暂停期间不保留待触发的帧定时器。
+     */
+    public bool paused {
+        get { return this.paused_state; }
+        set { this.apply_paused (value); }
+    }
+
+    /** 帧请求失败（非取消）；当前帧保持不变。 */
+    public signal void animation_failed ();
+
+    /** 播放侧帧延迟下限（微秒），防止 100fps 级动图解码跟不上。 */
+    private const int64 MIN_FRAME_DELAY_US = 20000;
+
     private Gdk.Texture? current_texture = null;
     private double current_zoom = 1.0;
     private ImageP.ZoomMode current_zoom_mode = ImageP.ZoomMode.FIT;
@@ -111,6 +127,16 @@ public class ImageView : Gtk.Widget {
     private double pointer_x = 0.0;
     private double pointer_y = 0.0;
     private bool has_pointer = false;
+
+    /* 动图帧循环状态；所有访问都在主线程。 */
+    private ImageP.Animation? animation = null;
+    private uint frame_timer_id = 0;
+    private uint frame_generation = 0;
+    private bool frame_in_flight = false;
+    private ImageP.Frame? pending_frame = null;
+    private bool frame_deadline_reached = true;
+    private int64 frame_delay_us = 0;
+    private bool paused_state = false;
 
     /** 缩放实际变化后发出；参数为钳制后的最终值。 */
     public signal void zoom_changed (double zoom);
@@ -200,6 +226,209 @@ public class ImageView : Gtk.Widget {
         this.current_pan_y = y - anchor_image_y * new_zoom -
                              this.centering_offset_y (new_zoom);
         this.commit_zoom (new_zoom);
+    }
+
+    /**
+     * 接管动画帧循环；传入 null 停止调度并保留当前纹理。
+     *
+     * 当前首帧已由 Window 通过 %texture 显示；本方法只预取下一帧并按首帧
+     * 延迟启动定时器。帧替换走内部路径，不重置 zoom / pan / zoom_mode。
+     *
+     * @param animation 动画帧流；null 表示停止
+     */
+    public void set_animation (ImageP.Animation? animation) {
+        this.stop_frame_timer ();
+        this.frame_generation++;
+        this.animation = animation;
+        this.pending_frame = null;
+        this.frame_in_flight = false;
+        this.frame_deadline_reached = true;
+        this.frame_delay_us = 0;
+
+        if (animation == null) {
+            return;
+        }
+
+        this.frame_delay_us = animation.initial_delay_us;
+        /* 首帧正在显示，立即预取下一帧（至多一个在途请求）。 */
+        this.request_frame (this.frame_generation);
+
+        if (!this.paused_state && this.frame_delay_us > 0) {
+            this.frame_deadline_reached = false;
+            this.arm_frame_timer (this.frame_delay_us);
+        }
+    }
+
+    /**
+     * 预取下一帧；同一 Animation 同时至多一个在途请求。
+     *
+     * 迟到回调按代号丢弃；绝不向 glycin 传 cancellable。
+     */
+    private void request_frame (uint generation) {
+        var anim = this.animation;
+        if (anim == null || this.frame_in_flight) {
+            return;
+        }
+
+        this.frame_in_flight = true;
+        anim.next_frame.begin (null, (obj, res) => {
+            if (generation != this.frame_generation) {
+                /* 旧动画已被替换；结果直接丢弃。 */
+                return;
+            }
+
+            this.frame_in_flight = false;
+            ImageP.Frame frame;
+            try {
+                frame = anim.next_frame.end (res);
+            } catch (GLib.Error e) {
+                if (generation != this.frame_generation) {
+                    return;
+                }
+
+                if (e is ImageP.LoaderError.CANCELLED) {
+                    /* 逻辑取消静默：停调度即可，当前帧保持。 */
+                    return;
+                }
+
+                warning ("Animation frame failed: %s", e.message);
+                this.set_animation (null);
+                this.animation_failed ();
+                return;
+            }
+
+            if (generation != this.frame_generation) {
+                return;
+            }
+
+            if (this.paused_state) {
+                /* 暂停时只保留一个已解码预取帧，不启动定时器。 */
+                this.pending_frame = frame;
+            } else if (this.frame_deadline_reached) {
+                this.present_frame (frame);
+            } else {
+                this.pending_frame = frame;
+            }
+        });
+    }
+
+    /**
+     * 替换当前帧纹理：保持 zoom / pan / zoom_mode，不调用公开 texture setter。
+     */
+    private void apply_frame_texture (Gdk.Texture texture) {
+        this.current_texture = texture;
+        this.clamp_pan ();
+        this.queue_draw ();
+        debug ("Animation frame applied (zoom=%.4f pan=%.2f,%.2f)",
+               this.current_zoom, this.current_pan_x, this.current_pan_y);
+    }
+
+    /**
+     * 显示到期帧并继续预取、重新计时。
+     */
+    private void present_frame (ImageP.Frame frame) {
+        var generation = this.frame_generation;
+
+        this.apply_frame_texture (frame.texture);
+        this.frame_delay_us = frame.delay_us;
+
+        if (generation != this.frame_generation) {
+            return;
+        }
+
+        if (this.frame_delay_us <= 0) {
+            /* 理论上不会出现（Animation 只在首帧 delay > 0 时创建）。 */
+            this.set_animation (null);
+            return;
+        }
+
+        /* 显示当前帧时预取下一帧。 */
+        this.request_frame (generation);
+
+        if (!this.paused_state) {
+            this.frame_deadline_reached = false;
+            this.arm_frame_timer (this.frame_delay_us);
+        }
+    }
+
+    /**
+     * 按当前帧延迟启动一次性定时器；毫秒四舍五入且下限 20ms。
+     */
+    private void arm_frame_timer (int64 delay_us) {
+        this.stop_frame_timer ();
+
+        int64 clamped = delay_us < ImageP.ImageView.MIN_FRAME_DELAY_US
+            ? ImageP.ImageView.MIN_FRAME_DELAY_US
+            : delay_us;
+        uint milliseconds = (uint) ((clamped + 500) / 1000);
+        if (milliseconds < 1) {
+            milliseconds = 1;
+        }
+
+        var generation = this.frame_generation;
+        this.frame_timer_id = GLib.Timeout.add (milliseconds, () => {
+            this.frame_timer_id = 0;
+            if (generation != this.frame_generation) {
+                return false;
+            }
+
+            this.on_frame_deadline ();
+            return false;
+        });
+    }
+
+    private void on_frame_deadline () {
+        this.frame_deadline_reached = true;
+
+        if (this.paused_state || this.animation == null) {
+            return;
+        }
+
+        if (this.pending_frame != null) {
+            var frame = this.pending_frame;
+            this.pending_frame = null;
+            this.present_frame (frame);
+            return;
+        }
+
+        /* 预取尚未完成：回调到达时会因 deadline 已到而立即显示。 */
+        if (!this.frame_in_flight) {
+            this.request_frame (this.frame_generation);
+        }
+    }
+
+    private void stop_frame_timer () {
+        if (this.frame_timer_id != 0) {
+            GLib.Source.remove (this.frame_timer_id);
+            this.frame_timer_id = 0;
+        }
+    }
+
+    private void apply_paused (bool value) {
+        if (this.paused_state == value) {
+            return;
+        }
+
+        this.paused_state = value;
+        debug ("Animation paused: %s", value.to_string ());
+
+        if (value) {
+            /* 只停定时器；在途请求与已预取帧保留。 */
+            this.stop_frame_timer ();
+            return;
+        }
+
+        if (this.animation == null) {
+            return;
+        }
+
+        if (this.pending_frame == null && !this.frame_in_flight) {
+            this.request_frame (this.frame_generation);
+        }
+
+        /* 按当前帧重新计时，不追赶错过的帧。 */
+        this.frame_deadline_reached = false;
+        this.arm_frame_timer (this.frame_delay_us);
     }
 
     /**

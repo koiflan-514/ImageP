@@ -8,7 +8,8 @@ namespace ImageP {
  *
  * 列表范围是当前文件的直接父目录。条目按“普通文件 → 非隐藏 → 受支持格式”
  * 过滤，并以数字感知、大小写不敏感的自然顺序排列。格式支持范围以
- * Gdk.Pixbuf.get_formats() 的运行时枚举结果为准。
+ * Gdk.Pixbuf.get_formats() 的运行时枚举结果为准；构建启用 glycin 时，另叠加
+ * 具备动画解码能力、但 gdk-pixbuf 未枚举的格式（参考环境为 APNG）。
  */
 public class ImageList : GLib.Object {
 
@@ -220,6 +221,12 @@ public class ImageList : GLib.Object {
         }
 
         string folded = extension.casefold ();
+#if HAVE_GLYCIN
+        if (ImageP.ImageList.is_glycin_animation_extension (folded)) {
+            return true;
+        }
+#endif
+
         var formats = Gdk.Pixbuf.get_formats ();
         foreach (unowned Gdk.PixbufFormat format in formats) {
             if (format.is_disabled ()) {
@@ -409,6 +416,12 @@ public class ImageList : GLib.Object {
         }
 
         string folded = content_type.casefold ();
+#if HAVE_GLYCIN
+        if (ImageP.ImageList.is_glycin_animation_mime (folded)) {
+            return true;
+        }
+#endif
+
         var formats = Gdk.Pixbuf.get_formats ();
         foreach (unowned Gdk.PixbufFormat format in formats) {
             if (format.is_disabled ()) {
@@ -424,6 +437,28 @@ public class ImageList : GLib.Object {
 
         return false;
     }
+
+#if HAVE_GLYCIN
+    /**
+     * glycin 动画加载路径覆盖的扩展名。
+     *
+     * `ImageLoader` 把 GIF / WebP / AVIF / JXL / APNG 交给 `Gly.Loader`；其中
+     * 前四种通常也由 gdk-pixbuf 枚举，参考环境缺失的只有 `apng`。这里全部
+     * 列出，保证在 gdk-pixbuf 未提供对应静态 loader 的系统上目录浏览仍与
+     * 解码路径一致。无 glycin 构建不进入本函数。
+     */
+    private static bool is_glycin_animation_extension (string folded) {
+        return folded == "gif" || folded == "webp" || folded == "avif" ||
+               folded == "jxl" || folded == "apng";
+    }
+
+    /** 与 %is_glycin_animation_extension 对应的 MIME 集合。 */
+    private static bool is_glycin_animation_mime (string folded) {
+        return folded == "image/gif" || folded == "image/webp" ||
+               folded == "image/avif" || folded == "image/jxl" ||
+               folded == "image/apng";
+    }
+#endif
 
     private static bool is_ascii_digit (char character) {
         return character >= '0' && character <= '9';
