@@ -8,6 +8,14 @@
 
 ## [Unreleased]
 
+### Added
+
+- 新增 AVIF、HEIC、HEIF、JXL、SVG、SVGZ、QOI、EXR、DDS 格式关联
+  （desktop `MimeType` 与 AppStream `mediatype`），运行时由
+  gdk-pixbuf（Arch 上经 glycin 后端）提供，`src/` 源码零改动。
+- 动画格式（GIF、动画 WebP、动画 AVIF）仅显示静态首帧；动图逐帧播放
+  仍为非目标。
+
 ### Changed
 
 - 许可证由 MIT 变更为 GPL-3.0-or-later（GNU 通用公共许可证第 3 版或

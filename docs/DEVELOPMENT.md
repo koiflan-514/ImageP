@@ -341,17 +341,58 @@ pkg-config --variable=vapidir
 
 ### 10.5 某些图片提示不支持格式
 
-ImageP 的格式集合来自 `Gdk.Pixbuf.get_formats ()` 的运行时枚举结果。若某种
-格式（如 WebP、TIFF）缺少 gdk-pixbuf loader，会被判定为
-`UNSUPPORTED_FORMAT`。检查：
+ImageP 的格式集合来自 `Gdk.Pixbuf.get_formats ()` 的运行时枚举结果，而不是
+`gdk-pixbuf-query-loaders` 的输出。**两者的口径不同**：
+
+- `gdk-pixbuf-query-loaders` 只列出 `loaders.cache` 中的**外部模块**（`.so`）；
+- Arch 的 gdk-pixbuf 2.44+ 经**内置 glycin 后端**提供 WebP/AVIF/HEIC/JXL/SVG/
+  QOI/EXR/DDS 等格式，它们不出现在 `gdk-pixbuf-query-loaders` 输出里。
+  参考环境上该命令只看到 `Digital camera RAW`，但 `Gdk.Pixbuf.get_formats ()`
+  实际返回 29 个条目、24 种格式。
+
+因此诊断时应直接枚举运行时格式。Python（PyGObject）探针：
 
 ```bash
-gdk-pixbuf-query-loaders | grep -i -E 'webp|tiff|jpeg|png'
-# 必要时更新 loader 缓存
-gdk-pixbuf-query-loaders --update-cache
+python3 - <<'EOF'
+import gi
+gi.require_version('GdkPixbuf', '2.0')
+from gi.repository import GdkPixbuf
+
+for fmt in GdkPixbuf.Pixbuf.get_formats():
+    print(fmt.get_name(),
+          ','.join(fmt.get_mime_types() or []),
+          ','.join(fmt.get_extensions() or []))
+EOF
 ```
 
-在 Arch 上确认 `gdk-pixbuf2` 及所需格式的 loader 包已安装。
+Vala 探针（与项目同栈）：
+
+```vala
+void main () {
+    foreach (var fmt in Gdk.Pixbuf.get_formats ()) {
+        stdout.printf ("%s\t%s\n", fmt.get_name (),
+                       string.joinv (",", fmt.get_mime_types ()));
+    }
+}
+```
+
+```bash
+valac --pkg gdk-pixbuf-2.0 formats.vala -o formats && ./formats
+```
+
+期望能看到 `webp`、`avif`、`heic`、`jxl`、`svg`、`qoi`、`openexr`、`dds`
+等条目。若某格式缺失：
+
+- **AVIF/HEIC/HEIF**：确认 `libheif` 已安装（Arch：`pacman -Q libheif`）；
+  glycin 的 HEIF 加载器依赖它。必要时重装 `gdk-pixbuf2` / `glycin`。
+- **WebP/JXL/QOI/EXR/DDS/SVG**：确认 `gdk-pixbuf2` 版本 ≥ 2.44 且依赖了
+  `glycin`（`pacman -Qi gdk-pixbuf2` 的“依赖于”字段应包含 glycin）。
+- 只有外部模块缺失时才需要 `sudo gdk-pixbuf-query-loaders --update-cache`
+  重建缓存；该命令对内置 glycin 格式无影响。
+
+**不要安装 `webp-pixbuf-loader`**：Arch 的 glycin 后端已覆盖 WebP，额外安装
+该外部模块是冗余的，而且它会向 WebP loader 注入 `audio/x-riff` MIME，污染
+desktop 文件关联与文件管理器判断。若已安装，移除后重建 loader 缓存即可。
 
 ### 10.6 `meson` 找不到 `ninja`
 

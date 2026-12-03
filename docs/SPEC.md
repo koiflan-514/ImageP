@@ -17,6 +17,23 @@
 
 ## 2. 功能需求（FR）
 
+### 2.1 受支持格式与解码后端（横切说明）
+
+本节适用于 FR-01、FR-02、FR-03、FR-04：可打开与可枚举的格式集合**不是编译期常量**，而是由 `Gdk.Pixbuf.get_formats()` 在当前系统运行时枚举得到。
+
+- 参考环境（CachyOS / Arch 系，gdk-pixbuf 2.44.8）实测枚举到 29 个 loader 条目、24 种格式，覆盖：
+  - 基础格式：PNG、JPEG、GIF、BMP、WebP、TIFF、ICO；
+  - 现代格式：AVIF、HEIC/HEIF、JPEG XL（JXL）、SVG/SVGZ、QOI、OpenEXR（EXR）、DDS；
+  - 其他随加载器出现的格式（如 PNM、TGA、ICNS、XBM/XPM）。
+- **运行时取决于系统 gdk-pixbuf 加载器**：Arch 上 `gdk-pixbuf2` 自 2.44 起依赖 glycin，并通过内置 glycin 后端提供上述现代格式，通常无需另装 `webp-pixbuf-loader` 等外部 pixbuf 插件；其他发行版是否可用，以其打包的加载器集合为准。
+- **动画仅显示静态首帧**：GIF、动画 WebP、动画 AVIF 通过本路径只能取得首帧，ImageP 不播放逐帧动画（动图播放不在 v0.1 范围）。这是解码路径的能力边界，不是缺陷。
+- **当前明确不支持**，原因如下：
+  - RAW（CR2/NEF/DNG 等）：Arch 的 glycin TIFF 加载器按字母序优先于实验性 libopenraw 加载器，实测 CR2 解码失败、NEF 仅能取到缩略图，不能作为可靠支持；
+  - APNG：gdk-pixbuf 未暴露 glycin 的 APNG 能力，`Gdk.Pixbuf.get_formats()` 中无 APNG 条目；
+  - JPEG 2000（JP2）：gdk-pixbuf 无内置加载器，AUR 的 `jp2-pixbuf-loader` 存在 `get_file_info` 缺陷，格式探测不可靠；
+  - HDR：当前解码路径统一落到 8 位 SDR 纹理，无 HDR/色彩管理管线，不能正确呈现 HDR 图像。
+- 桌面集成声明的 MIME 类型（见 NFR-11）是上述格式集合的**超集**：系统缺少某加载器时，文件仍可被打开尝试，失败时按 FR-10 报 `UNSUPPORTED_FORMAT` 或 `DECODE`。
+
 ### FR-01 命令行打开
 
 **描述**：`imagep [FILE]` 启动后直接显示指定图片。
@@ -79,7 +96,7 @@
 2. 过滤规则：
    - 跳过以 `.` 开头的隐藏文件；
    - 跳过目录、符号链接指向的非普通文件；
-   - 仅保留扩展名或 MIME 类型被 `Gdk.Pixbuf.get_formats()` 运行时枚举支持的图片（PNG/JPEG/GIF/BMP/WebP/TIFF/ICO 等，取决于系统加载器）。
+   - 仅保留扩展名或 MIME 类型被 `Gdk.Pixbuf.get_formats()` 运行时枚举支持的图片（PNG/JPEG/GIF/BMP/WebP/TIFF/ICO，以及 AVIF/HEIC/HEIF/JXL/SVG/SVGZ/QOI/EXR/DDS 等；实际集合取决于系统加载器，见 2.1 节）。
 3. 排序规则：自然排序（数字段按数值比较），不区分大小写；比较结果相同时按原始文件名字节序稳定排序。
 4. 导航默认**循环**：在最后一张按"下一张"回到第一张；在第一张按"上一张"到最末张。
 5. 当前文件不在列表中（如过滤规则不一致）时，将其插入列表并定位，保证 `current_index` 有效。
@@ -385,7 +402,7 @@
 ### NFR-11 安装与打包
 
 1. 通过 meson 安装：可执行文件到 `bindir`、desktop 到 `datadir/applications`、metainfo 到 `datadir/metainfo`、SVG 到 `datadir/icons/hicolor/scalable/apps`。
-2. desktop 文件声明 `image/png;image/jpeg;image/gif;image/bmp;image/webp;image/tiff;` 等 MIME 关联，并以 `io.github.imagep.ImageP` 作为启动 ID。
+2. desktop 文件声明 `image/png;image/jpeg;image/gif;image/bmp;image/webp;image/tiff;image/x-icon;image/vnd.microsoft.icon;image/avif;image/heic;image/heif;image/jxl;image/svg+xml;image/svg+xml-compressed;image/x-qoi;image/qoi;image/x-exr;image/x-dds;` 等 MIME 关联，并以 `io.github.imagep.ImageP` 作为启动 ID。
 3. metainfo 通过 `appstreamcli validate`（工具可用时）；图标文件名与 App ID 一致。
 
 ### NFR-12 可访问性
@@ -404,6 +421,7 @@
 | 浏览 | 缩略图墙、网格视图、文件管理器、标签、收藏、最近文件 |
 | 播放 | 幻灯片、自动切换、过渡动画、动图逐帧播放 |
 | 元数据 | EXIF 面板、GPS、直方图、ICC 色彩管理 |
+| 格式 | RAW（CR2/NEF/DNG 等）、APNG、JPEG 2000（JP2）、HDR；原因见 2.1 节 |
 | 平台 | X11、Wayland 以外的后端、Windows、macOS、移动端 |
 | 集成 | 打印、分享、上传、设为壁纸、外部编辑器调用 |
 | 系统 | 目录实时监控（inotify）、多窗口、多显示器专属布局、会话恢复 |
@@ -423,7 +441,7 @@
 | 自然排序 | 将文件名中的连续数字段按数值比较的排序方式 |
 | 循环导航 | 末张的"下一张"回到首张、首张的"上一张"到末张 |
 | toast | `Adw.Toast`，窗口底部短暂出现的非阻塞提示 |
-| 受支持格式 | `Gdk.Pixbuf.get_formats()` 在当前系统实际枚举到的格式集合 |
+| 受支持格式 | `Gdk.Pixbuf.get_formats()` 在当前系统实际枚举到的格式集合；Arch 上通常经 gdk-pixbuf 内置 glycin 后端提供，见 2.1 节 |
 | 活动窗口 | 当前唯一的主窗口；Application 的 action 均转发给它 |
 
 ## 6. 需求追溯

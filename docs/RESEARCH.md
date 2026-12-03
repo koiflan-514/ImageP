@@ -18,8 +18,53 @@
   - 面向桌面交互做了大量细节：平滑缩放、手势、拖放、键盘导航、错误提示。
 - 对本项目的启示：
   - **交互基准**：HeaderBar + 单画布 + 键盘/手势的交互模型是 GTK4 查看器的成熟形态，ImageP 的窗口结构（`Adw.ToolbarView` + `Adw.HeaderBar` + 自定义画布）与之同构，但规模更小。
-  - **不引入 glycin**：沙箱解码需要额外的守护进程、IPC、Rust 组件与打包依赖，与本项目"轻量、单二进制、仅本地文件"的定位不匹配。v0.1 直接使用 GTK 自带的 gdk-pixbuf，把复杂度留给未来的可选加载器后端（`ARCHITECTURE.md` 第 10 节）。
+  - **不直接使用 glycin API，但经 gdk-pixbuf 间接使用**：若由应用直接依赖 glycin，需要子进程、IPC、Rust 组件与额外打包配合，会破坏"轻量、单二进制"的定位。但 Arch 的 `gdk-pixbuf2` 自 2.44 起已将 glycin 列为运行时依赖，并以**内置 loader** 形式暴露其解码能力；因此 ImageP 现有的 `Gdk.Pixbuf` 路径在当前平台上**已经**经 glycin 解码。本项目不新增直接依赖、不调用 glycin API，继续通过 gdk-pixbuf 使用其能力（`ARCHITECTURE.md` 第 10 节）。
   - **不复制其功能广度**：Loupe 的打印、旋转、图像信息等能力不在 ImageP 范围内；ImageP 只保留查看、翻页、缩放、平移。
+
+#### 1.1.1 图片格式支持调研（2026 实测）
+
+**背景与结论修正**：本文早期版本写有"不引入 glycin"，该表述在 Arch 上已经过时——glycin 不是可选替代品，而是 `gdk-pixbuf2` 的既有依赖，沙箱解码已处于默认路径中。正确的立场是：**不直接使用 glycin API，经 gdk-pixbuf 间接使用**；源码无需改动，格式能力随系统加载器自动获得。
+
+**glycin 后端事实**：
+
+- Arch `gdk-pixbuf2` 2.44.8 的依赖包含 `glycin`；可选依赖含 `libheif`（AVIF/HEIC/HEIF）与 `libopenraw`（RAW）。
+- glycin 开箱支持 AVIF、BMP、DDS、Farbfeld、QOI、GIF、HEIC、ICO、JPEG、JPEG XL、OpenEXR、PNG、PNM、SVG、TGA、TIFF、WebP；其中 AVIF/HEIC/JXL 使用 libheif/libjxl，其余多为 Rust 实现。
+- gdk-pixbuf 的 glycin 内置 loader 不出现在 `gdk-pixbuf-query-loaders` 的输出中；后者只反映 `loaders.cache` 里的外部 `.so` 模块。
+
+**实测结果（CachyOS / Arch，gdk-pixbuf 2.44.8）**：
+
+- `Gdk.Pixbuf.get_formats()` 返回 **29 个 loader 条目、24 种格式名**：`Digital camera RAW`、`ani`、`avif`、`bmp`、`dds`、`gif`、`heic`、`icns`、`ico`、`jpeg`、`jxl`、`legacy-xpm`、`openexr`、`png`、`pnm`、`qoi`、`qtif`、`raw`、`svg`、`tga`、`tiff`、`webp`、`xbm`、`xpm`。
+- 与 v0.1 相关的既有格式（PNG/JPEG/GIF/BMP/WebP/TIFF/ICO）均可解码；新增声明覆盖 AVIF、HEIC/HEIF、JXL、SVG/SVGZ、QOI、EXR、DDS。
+- `gdk-pixbuf-query-loaders` 在参考环境只列出 `Digital camera RAW`，进一步说明不能拿它判断内置格式是否可用。
+
+**`webp-pixbuf-loader` 隔离测试**：
+
+- 安装外部 `webp-pixbuf-loader` 后，`get_formats()` 出现重复的 `webp` 条目，且该 loader 声明了 `audio/x-riff` MIME；这会污染 desktop 文件关联、误导文件管理器与 MIME 探测。移除后恢复为单一条目、29 个格式名不变。
+- 结论：Arch 上**不要安装 `webp-pixbuf-loader`**；glycin 已覆盖 WebP，额外模块纯属冗余。
+
+**RAW 遮蔽实测**：
+
+- 即使安装了 `libopenraw`，glycin 的 TIFF 加载器仍按优先级先行匹配 RAW 容器；实测 Canon CR2 解码失败，Nikon NEF 只能取到内嵌缩略图而非全分辨率图像。该行为与上游"RAW 仍是实验性、非正式 loader"的说明一致，故 RAW **不列入支持格式**。
+
+**JPEG 2000（JP2）**：
+
+- gdk-pixbuf 无内置 JP2 加载器；AUR 的 `jp2-pixbuf-loader` 依赖 JasPer/OpenJPEG，其 `get_file_info` 实现存在缺陷（探测返回失败或错误的尺寸信息），会使调用方在真正解码前就判为不支持，不能作为可靠依赖，故不声明 JP2。
+
+**动画 API 弃用**：
+
+- gdk-pixbuf 2.44 起将 `GdkPixbufAnimation` 相关 API 标记为弃用，官方建议改用其他图像加载库处理动画资源。ImageP 本就只取静态首帧（GIF/动画 WebP/动画 AVIF），不受该弃用影响，也不计划在 gdk-pixbuf 路径上实现逐帧播放。
+
+**未来项**：
+
+- 若后续需要 APNG、JP2、HDR 或真正的动画播放，可在不改变 `ImageLoader.load()` 契约的前提下，为**特定格式**引入 scoped `Gly.Loader` 回退（仅在这些格式上直接调用 glycin，其余仍走 gdk-pixbuf）；这属于未来扩展，v0.1 不引入直接 glycin 依赖。
+
+**来源**：
+
+- gdk-pixbuf NEWS（2.44 动画 API 弃用、glycin 相关条目）：<https://github.com/GNOME/gdk-pixbuf/blob/master/NEWS>
+- Arch `gdk-pixbuf2` 包页与 PKGBUILD：<https://archlinux.org/packages/extra/x86_64/gdk-pixbuf2/>、<https://gitlab.archlinux.org/archlinux/packaging/packages/gdk-pixbuf2>
+- glycin 文档与仓库：<https://gnome.pages.gitlab.gnome.org/glycin/>、<https://gitlab.gnome.org/GNOME/glycin>
+- gdk-pixbuf 接入 glycin 的背景说明：<https://blogs.gnome.org/sophieh/2025/06/13/making-gnomes-gdkpixbuf-image-loading-safer/>
+- AUR `jp2-pixbuf-loader`：<https://aur.archlinux.org/packages/jp2-pixbuf-loader>
 
 ### 1.2 vipsdisp
 
@@ -113,7 +158,7 @@
 | --- | --- | --- | --- |
 | 语言 | Vala | C、Rust | Vala 直接产出 GObject/C ABI，无运行时、无 GC 停顿；语法贴近 GTK 对象模型；团队环境已具备 valac 0.56 |
 | UI 工具包 | GTK4 + libadwaita | GTK3、Qt | GTK4 原生 Wayland、CSD、手势与 `Gdk.Texture`；libadwaita 提供 HeaderBar/Toast/About 等成品控件 |
-| 解码 | gdk-pixbuf | glycin、libvips | 随 GTK 提供、零额外依赖、同步 API 易于搬到工作线程；满足常规照片；沙箱与分块留作未来扩展 |
+| 解码 | gdk-pixbuf（Arch 上经 glycin 后端） | 直接依赖 glycin、libvips | 随 GTK 提供、零直接依赖、同步 API 易于搬到工作线程；Arch 上已自动获得 glycin 的格式与沙箱能力；分块留作未来扩展 |
 | UI 构建 | Vala 代码 | Blueprint、`.ui` | UI 规模小（一窗一画布），代码构建少一层编译步骤与模板绑定，便于 Vala 单一语言维护 |
 | 平台 | Wayland-only | Wayland + X11 | 目标用户与现代桌面一致；免除 X11 坐标/缩放/DnD 分支；守卫强制失败而非静默降级 |
 | 列表/容器 | GLib 容器 + Vala 泛型 | libgee | 少一个依赖；本项目数据结构简单（`GPtrArray` / `Gee` 非必需） |
@@ -128,10 +173,10 @@
 - **规模匹配**：项目约 6 个源文件、单一窗口，Vala 的表达力足以在无框架的情况下保持清晰；引入更重的语言/框架只会增加构建与分发成本。
 - **可测试性**：纯逻辑模块（`ImageList`、`ImageLoader` 错误路径）可脱离显示服务器编译与测试，符合 NFR-10。
 
-### 4.2 为何用 gdk-pixbuf，而不用 glycin / libvips
+### 4.2 为何经 gdk-pixbuf 解码，而不直接依赖 glycin / libvips
 
-- **gdk-pixbuf 是 GTK 的既有依赖**：不新增运行时库；`Gdk.Pixbuf.get_formats()` 在运行时枚举系统实际可用的加载器，PNG/JPEG/GIF/BMP/WebP/TIFF/ICO 等格式的可用性随发行版加载器而定，行为可解释。
-- **glycin 解决的是"不可信输入的沙箱解码"**：需要子进程、协议、Rust 组件与打包配合。ImageP 处理的是用户主动打开的本地文件，v0.1 接受与所有 GTK 图片应用同级的信任模型；未来可在不改变 `ImageLoader` 契约的前提下替换后端。
+- **gdk-pixbuf 是 GTK 的既有依赖**：不新增直接运行时库；`Gdk.Pixbuf.get_formats()` 在运行时枚举系统实际可用的加载器，PNG/JPEG/GIF/BMP/WebP/TIFF/ICO 以及 AVIF/HEIC/JXL/SVG/QOI/EXR/DDS 等格式的可用性随发行版加载器而定，行为可解释。Arch 的 `gdk-pixbuf2` 已依赖 glycin，因此当前路径实际已获得 glycin 的格式覆盖与沙箱解码，而应用无需感知 glycin API。
+- **直接依赖 glycin 解决的是"应用自行管理沙箱解码"**：需要子进程、协议、Rust 组件与打包配合。ImageP 处理的是用户主动打开的本地文件，v0.1 接受与所有 GTK 图片应用同级的信任模型；把 glycin 限定在 gdk-pixbuf 内部，既保留轻量定位，又在支持的平台上自动获得其安全收益。未来可在不改变 `ImageLoader` 契约的前提下，为 APNG/JP2/HDR/动画等特定格式增加 scoped glycin 回退。
 - **libvips 解决的是"超大图低内存"**：其价值在分块与金字塔，代价是重量级依赖与复杂的状态管理。ImageP 明确以单张全分辨率纹理为内存模型（NFR-04），不为极端尺寸引入第二套渲染架构。
 - **实现简单**：`Gdk.Pixbuf.from_file` 在工作线程执行，主线程用 `Gdk.MemoryTexture` 包装像素为 `Gdk.Texture`（`for_pixbuf` 自 GTK 4.20 起弃用），配合 `GCancellable` 即可满足"切换取消、UI 不阻塞"的要求。
 
@@ -155,7 +200,7 @@
 
 | 项 | 风险 | 处置 |
 | --- | --- | --- |
-| gdk-pixbuf 无沙箱 | 恶意图片可能触发加载器漏洞 | 仅打开本地用户文件；记录为已知风险；未来以 glycin 后端替换 |
+| 解码沙箱随发行版而异 | 非 Arch 系统可能仍走无沙箱的外部 loader，恶意图片可触发加载器漏洞 | 仅打开本地用户文件；Arch 上 glycin 已在内置路径中提供沙箱；其他发行版记录为已知风险，必要时以 scoped glycin 回退加固 |
 | 超大图内存 | 单纹理可能超出内存预算 | NFR-04 允许失败并 toast；不引入分块 |
 | 单线程串行解码 | 切换时新图需等待旧解码结束 | 取消结果丢弃；等待上限为一次解码；v0.1 接受 |
 | Vala `async` + 手动线程 | 恢复上下文/取消标志易出错 | 以代号（generation）+ `Cancellable` 双检查；编写取消路径单元测试 |

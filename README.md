@@ -23,6 +23,14 @@ ImageP 是一个刻意保持窄范围的原生图片查看器：单窗口、单�
 - **错误不崩溃**：加载失败以 `Adw.Toast` 呈现，应用保持可用。
 - **Wayland 强校验**：启动时强制 `GDK_BACKEND=wayland`；`WAYLAND_DISPLAY` 缺失时提前报错，并校验 `Gdk.Display` 为 `Gdk.Wayland.Display`（C：`GdkWaylandDisplay`），不满足则向 `stderr` 输出明确错误并以退出码 `1` 结束。
 
+## 支持格式
+
+- **静态图片（随系统加载器）**：PNG、JPEG、GIF、BMP、WebP、TIFF、ICO、AVIF、HEIC、HEIF、JPEG XL（JXL）、SVG/SVGZ、QOI、OpenEXR（EXR）、DDS。
+- **动画**：GIF、动画 WebP、动画 AVIF 仅显示静态首帧；逐帧播放是非目标。
+- **当前不支持**：RAW（CR2/NEF/DNG 等）、APNG、JPEG 2000（JP2）、HDR，原因见 [docs/SPEC.md](docs/SPEC.md) 第 2.1 节。
+
+格式集合由 `Gdk.Pixbuf.get_formats()` 在运行时枚举，**格式支持取决于系统 gdk-pixbuf 加载器**。Arch / CachyOS 上 `gdk-pixbuf2` 2.44+ 经内置 glycin 后端提供上述现代格式，通常无需额外安装 `webp-pixbuf-loader` 等插件；其他发行版以实际打包的加载器为准。
+
 ## 非目标（Non-goals）
 
 以下内容**不在** ImageP 的范围内，v0.1 明确不实现：
@@ -31,7 +39,8 @@ ImageP 是一个刻意保持窄范围的原生图片查看器：单窗口、单�
 - 缩略图墙 / 网格视图 / 文件管理器式浏览
 - 幻灯片播放、过渡动画
 - EXIF / 元数据面板
-- 动图播放（GIF / 动画 WebP 仅显示首帧）
+- 动图播放（GIF / 动画 WebP / 动画 AVIF 仅显示首帧）
+- RAW、APNG、JPEG 2000（JP2）、HDR 解码（原因见“支持格式”）
 - 目录内容实时监控（文件增删需重新打开或切换）
 - 国际化（v0.1 不含 i18n，UI 文案为英文硬编码）
 - X11 / Broadway / 其他后端
@@ -61,7 +70,7 @@ ImageP 是一个刻意保持窄范围的原生图片查看器：单窗口、单�
 | glib-2.0 / gio-2.0 / gobject-2.0 | >= 2.76 | 2.90.2 |
 | gtk4 | >= 4.12 | 4.24.2 |
 | libadwaita-1 | >= 1.4 | 1.10.0 |
-| gdk-pixbuf | 随 GTK 提供 | 随 GTK 4.24.2 |
+| gdk-pixbuf | 随 GTK 提供 | 2.44.8（Arch 上经 glycin 后端） |
 | valac | >= 0.56 | 0.56.19 |
 | meson | >= 1.0 | 1.12.1 |
 | ninja | 任意可用版本 | 1.13.2 |

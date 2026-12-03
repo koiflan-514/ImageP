@@ -30,6 +30,16 @@
     <mediatype>image/tiff</mediatype>
     <mediatype>image/x-icon</mediatype>
     <mediatype>image/vnd.microsoft.icon</mediatype>
+    <mediatype>image/avif</mediatype>
+    <mediatype>image/heic</mediatype>
+    <mediatype>image/heif</mediatype>
+    <mediatype>image/jxl</mediatype>
+    <mediatype>image/svg+xml</mediatype>
+    <mediatype>image/svg+xml-compressed</mediatype>
+    <mediatype>image/x-qoi</mediatype>
+    <mediatype>image/qoi</mediatype>
+    <mediatype>image/x-exr</mediatype>
+    <mediatype>image/x-dds</mediatype>
   </provides>
   <releases>
     <release version="@VERSION@" date="2026-12-02"/>

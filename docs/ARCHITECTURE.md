@@ -597,7 +597,7 @@ vala_args: ['--pkg=gtk4-wayland', '--pkg=wayland-client']
 | 未来需求 | 预留方式 | v0.1 状态 |
 | --- | --- | --- |
 | i18n | 所有 UI 文案集中为常量，后续替换为 `_()` + gettext；`intl` 初始化放入 `main()` | 英文硬编码，无 gettext 依赖 |
-| 更多格式/沙箱解码 | 保持 `ImageLoader.load()` 契约，内部可替换为 glycin 或外部解码器 | 仅 gdk-pixbuf |
+| 更多格式/沙箱解码 | 保持 `ImageLoader.load()` 契约，内部可替换为 glycin 或外部解码器；未来可对 APNG/JP2/HDR/动画等特定格式做 scoped `Gly.Loader` 回退 | gdk-pixbuf（Arch 上经 glycin 后端） |
 | 超大图分块渲染 | `ImageView` 内部可实现瓦片后端，公开属性/信号不变 | 单纹理，超大图允许失败 |
 | 允许 FIT 放大 | 已提供 `ImageView.allow_upscale` | 默认 `false` |
 | 持久化窗口状态 | 在 `Window` 内接入 GSettings，不影响其他模块 | 不持久化 |
