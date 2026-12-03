@@ -1,6 +1,7 @@
 imagep_sources = files(
     'main.vala',
     'allocator-tune.c',
+    'accel-helper.c',
     'application.vala',
     'window.vala',
     'image-view.vala',

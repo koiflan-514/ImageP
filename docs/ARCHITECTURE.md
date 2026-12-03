@@ -88,6 +88,7 @@ Adw.ApplicationWindow (ImageP.Window)
 | `win.zoom-fit` | Window → ImageView | `0` / `F`、HeaderBar |
 | `win.zoom-original` | Window → ImageView | `1`、HeaderBar |
 | `win.fullscreen` | Window | `F11` |
+| `win.leave-fullscreen` | Window | `Esc`（非全屏时为空操作） |
 | `app.quit` | Application | `Ctrl+Q`、菜单 |
 | `app.about` | Application | 菜单 |
 | `app.shortcuts` | Application | `F1`、菜单 |
@@ -138,7 +139,7 @@ namespace ImageP {
 语义要求：
 
 - `startup()` 先 `base.startup()`，随后执行 Wayland 显示类型校验（见第 7 节），再注册 `app.quit` / `app.about` / `app.shortcuts`。
-- 全部 action 名称由 `Application` 的 action 表统一定义（3.2 节）。`app.*` 注册在 Application 上；`win.*` 在 `ensure_window()` 创建窗口后安装到窗口的 action map（前缀 `win.`），处理逻辑由 Window 提供，Application 只保证注册时序与快捷键作用域。
+- 全部 action 名称由 `Application` 的 action 表统一定义（3.2 节）。`app.*` 注册在 Application 上；`win.*` 在 `ensure_window()` 创建窗口后安装到窗口的 action map（前缀 `win.`），处理逻辑由 Window 提供。快捷键在 `startup()` 中通过 `Gtk.Application.set_accels_for_action()` 统一注册，由 GTK 随窗口生命周期管理其内部 shortcut controller；不得手工向 `GtkWindow` 添加快捷键控制器。
 - `activate()` 只确保窗口存在；不重复创建。
 - `open()` 忽略 `hint`，把 `files` 交给 `open_files()`；空数组等价于 `activate()`。
 - 第二个进程启动时由 `GApplication` 单实例机制转发到主进程，`open()` 在已有窗口上调用 `Window.open_files()`。

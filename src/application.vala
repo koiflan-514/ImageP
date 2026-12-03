@@ -42,6 +42,7 @@ public class Application : Adw.Application {
         }
 
         this.setup_actions ();
+        this.install_accels ();
     }
 
     /**
@@ -82,7 +83,6 @@ public class Application : Adw.Application {
         }
 
         var window = new ImageP.Window (this);
-        this.install_app_shortcuts (window);
         this.window = window;
         window.present ();
         return window;
@@ -105,7 +105,9 @@ public class Application : Adw.Application {
     }
 
     /**
-     * 注册 app.quit / app.about / app.shortcuts 及其快捷键。
+     * 注册 app.quit / app.about / app.shortcuts。
+     *
+     * 对应快捷键由 %install_accels 在应用启动时统一注册。
      */
     private void setup_actions () {
         var quit_action = new GLib.SimpleAction ("quit", null);
@@ -122,27 +124,42 @@ public class Application : Adw.Application {
     }
 
     /**
-     * 在主窗口上安装应用级快捷键。
+     * 以应用加速器安装 SPEC FR-12 的全部快捷键。
      *
-     * 使用 Gtk.ShortcutController 而非 set_accels_for_action，避免依赖
-     * 物理键码并保持快捷键作用域显式。
+     * 使用 Gtk.Application.set_accels_for_action 而不是手工向窗口添加
+     * ShortcutController：前者由 GTK 按窗口生命周期管理控制器，避免
+     * 手工控制器在 GtkWindow 的 shortcut-manager flatten 模型中留下
+     * 已 unroot、widget 为 NULL 的条目（GTK 4.24 会在按键匹配时崩溃）。
+     * win.* 动作随唯一主窗口存在，因此在这里统一注册不产生歧义。
      */
-    private void install_app_shortcuts (Gtk.Window window) {
-        var controller = new Gtk.ShortcutController ();
-        controller.set_scope (Gtk.ShortcutScope.GLOBAL);
+    private void install_accels () {
+        ImageP.Application.install_accel (this, "app.quit", { "<Control>q" });
+        ImageP.Application.install_accel (this, "app.shortcuts", { "F1" });
 
-        Gtk.ShortcutTrigger? quit_trigger =
-            Gtk.ShortcutTrigger.parse_string ("<Control>q");
-        Gtk.ShortcutAction? quit_action = new Gtk.NamedAction ("app.quit");
-        controller.add_shortcut (new Gtk.Shortcut (quit_trigger, quit_action));
-
-        Gtk.ShortcutTrigger? help_trigger =
-            Gtk.ShortcutTrigger.parse_string ("F1");
-        Gtk.ShortcutAction? help_action = new Gtk.NamedAction ("app.shortcuts");
-        controller.add_shortcut (new Gtk.Shortcut (help_trigger, help_action));
-
-        window.add_controller (controller);
+        ImageP.Application.install_accel (this, "win.open", { "<Control>o" });
+        ImageP.Application.install_accel (this, "win.next",
+            { "Right", "Page_Down" });
+        ImageP.Application.install_accel (this, "win.previous",
+            { "Left", "Page_Up" });
+        ImageP.Application.install_accel (this, "win.zoom-in",
+            { "plus", "equal" });
+        ImageP.Application.install_accel (this, "win.zoom-out", { "minus" });
+        ImageP.Application.install_accel (this, "win.zoom-original", { "1" });
+        ImageP.Application.install_accel (this, "win.zoom-fit", { "0", "f" });
+        ImageP.Application.install_accel (this, "win.fullscreen", { "F11" });
+        ImageP.Application.install_accel (this, "win.leave-fullscreen",
+            { "Escape" });
     }
+
+    /*
+     * C 侧包装把 Vala 生成的 gchar ** 转为 GTK 期望的
+     * const char * const *，避免 valac 0.56 绑定的指针限定警告。
+     */
+    [CCode (cname = "imagep_application_set_accels_for_action")]
+    private static extern void install_accel (
+        Gtk.Application application,
+        string action,
+        [CCode (array_length = false, array_null_terminated = true)] string[] accels);
 
     private void on_quit_activated (GLib.SimpleAction action, GLib.Variant? parameter) {
         this.quit ();

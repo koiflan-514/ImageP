@@ -101,7 +101,6 @@ public class Window : Adw.ApplicationWindow {
 
         this.build_ui ();
         this.setup_actions ();
-        this.setup_shortcuts ();
         this.setup_drop_target ();
         this.connect_signals ();
         this.update_action_sensitivity ();
@@ -355,52 +354,10 @@ public class Window : Adw.ApplicationWindow {
         var fullscreen_action = new GLib.SimpleAction ("fullscreen", null);
         fullscreen_action.activate.connect (this.on_fullscreen_activated);
         this.add_action (fullscreen_action);
-    }
 
-    /**
-     * 把 SPEC FR-12 中由窗口负责的快捷键绑定到 Gtk.ShortcutController。
-     *
-     * Ctrl+Q 与 F1 已由 %ImageP.Application 以 global scope 安装，此处不重复。
-     */
-    private void setup_shortcuts () {
-        var controller = new Gtk.ShortcutController ();
-        controller.set_scope (Gtk.ShortcutScope.LOCAL);
-
-        this.add_shortcut_binding (controller, "<Control>o", "win.open");
-        this.add_shortcut_binding (controller, "Right", "win.next");
-        this.add_shortcut_binding (controller, "Page_Down", "win.next");
-        this.add_shortcut_binding (controller, "Left", "win.previous");
-        this.add_shortcut_binding (controller, "Page_Up", "win.previous");
-        this.add_shortcut_binding (controller, "plus", "win.zoom-in");
-        this.add_shortcut_binding (controller, "equal", "win.zoom-in");
-        this.add_shortcut_binding (controller, "minus", "win.zoom-out");
-        this.add_shortcut_binding (controller, "1", "win.zoom-original");
-        this.add_shortcut_binding (controller, "0", "win.zoom-fit");
-        this.add_shortcut_binding (controller, "f", "win.zoom-fit");
-        this.add_shortcut_binding (controller, "F11", "win.fullscreen");
-
-        var escape_action = new Gtk.CallbackAction (this.on_escape_shortcut);
-        var escape_trigger = Gtk.ShortcutTrigger.parse_string ("Escape");
-        if (escape_trigger != null) {
-            controller.add_shortcut (new Gtk.Shortcut (escape_trigger, escape_action));
-        } else {
-            warning ("Failed to parse shortcut trigger: Escape");
-        }
-
-        this.add_controller (controller);
-    }
-
-    private void add_shortcut_binding (Gtk.ShortcutController controller,
-                                       string trigger,
-                                       string action) {
-        Gtk.ShortcutTrigger? parsed_trigger = Gtk.ShortcutTrigger.parse_string (trigger);
-        if (parsed_trigger == null) {
-            warning ("Failed to parse shortcut trigger: %s", trigger);
-            return;
-        }
-
-        var parsed_action = new Gtk.NamedAction (action);
-        controller.add_shortcut (new Gtk.Shortcut (parsed_trigger, parsed_action));
+        var leave_fullscreen_action = new GLib.SimpleAction ("leave-fullscreen", null);
+        leave_fullscreen_action.activate.connect (this.on_leave_fullscreen_activated);
+        this.add_action (leave_fullscreen_action);
     }
 
     /**
@@ -614,6 +571,7 @@ public class Window : Adw.ApplicationWindow {
     }
 
     private void apply_result (ImageP.LoadResult result, GLib.File file) {
+        debug ("Applied image: %s", file.get_basename ());
         this.view.texture = result.texture;
         /* 同值写入让 FIT 依据新纹理重算；ORIGINAL/FREE 保持既有语义。 */
         this.view.zoom_mode = this.view.zoom_mode;
@@ -835,14 +793,14 @@ public class Window : Adw.ApplicationWindow {
         this.update_fullscreen_chrome ();
     }
 
-    private bool on_escape_shortcut (Gtk.Widget widget, GLib.Variant? arguments) {
+    private void on_leave_fullscreen_activated (GLib.SimpleAction action,
+                                                GLib.Variant? parameter) {
         if (!this.is_fullscreen ()) {
-            return false;
+            return;
         }
 
         this.unfullscreen ();
         this.update_fullscreen_chrome ();
-        return true;
     }
 
     private bool on_drop (Gtk.DropTarget target, GLib.Value value,
@@ -863,6 +821,7 @@ public class Window : Adw.ApplicationWindow {
     }
 
     private void on_zoom_changed (double zoom) {
+        debug ("Zoom changed: %.4f", zoom);
         string percentage = "%d%%".printf ((int) (zoom * 100.0 + 0.5));
         this.zoom_in_button.set_tooltip_text ("Zoom in (%s)".printf (percentage));
         this.zoom_out_button.set_tooltip_text ("Zoom out (%s)".printf (percentage));
@@ -872,6 +831,7 @@ public class Window : Adw.ApplicationWindow {
     }
 
     private void on_fullscreen_changed (GLib.Object sender, GLib.ParamSpec spec) {
+        debug ("Fullscreen: %s", this.is_fullscreen () ? "on" : "off");
         this.update_fullscreen_chrome ();
     }
 

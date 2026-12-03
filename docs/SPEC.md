@@ -278,13 +278,14 @@
 | `1` | 原始大小（100%） | `win.zoom-original` |
 | `0` / `F` | 适应窗口 | `win.zoom-fit` |
 | `F11` | 全屏 | `win.fullscreen` |
-| `Esc` | 退出全屏 | 非全屏时无动作 |
+| `Esc` | 退出全屏 | `win.leave-fullscreen`，非全屏时无动作 |
 | `F1` | 快捷键帮助 | `app.shortcuts` |
 | `Ctrl+Q` | 退出 | `app.quit` |
 
 **规则**：
 
-1. 快捷键通过 `Gtk.ShortcutController` / 应用 action 绑定，不得依赖物理键码。
+1. 快捷键通过 GTK 应用加速器 / 应用 action 绑定（GTK 内部仍由
+   `Gtk.ShortcutController` 分发），不得依赖物理键码。
 2. 无图片时，导航与缩放类快捷键为空操作，不报错。
 3. v0.1 无文本输入控件，因此不需要处理"输入框内不拦截按键"的焦点豁免。
 
