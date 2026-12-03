@@ -44,7 +44,8 @@ flowchart TD
 
 | 文件 | 类型 | 职责 | 明确不负责 |
 | --- | --- | --- | --- |
-| `src/main.vala` | 入口 | 设置 `GDK_BACKEND`；创建 `ImageP.Application`；`run(args)` | 任何 UI、文件解析 |
+| `src/main.vala` | 入口 | 初始化 gettext/locale；设置 `GDK_BACKEND`；创建 `ImageP.Application`；`run(args)` | 任何 UI、文件解析 |
+| `src/i18n.vala` | gettext 辅助 | 定义 `GETTEXT_PACKAGE` 与 `_()`（`GLib.dgettext`），供全部 UI 文案使用 | 翻译内容本身（位于 `po/`） |
 | `src/application.vala` | `ImageP.Application : Adw.Application` | 单实例、单窗口；注册 `win.*` / `app.*` actions；`HANDLES_OPEN`；把 CLI/二次启动文件转给窗口 | 解码、导航算法、绘制 |
 | `src/window.vala` | `ImageP.Window : Adw.ApplicationWindow` | 组装 HeaderBar/画布/状态条；协调 List→Loader→View；拖放、快捷键、全屏、toast | 像素解码、排序算法、缩放数学 |
 | `src/image-view.vala` | `ImageP.ImageView : Gtk.Widget` | 纹理绘制、缩放/平移状态机、手势、`snapshot()` | 文件 IO、列表、错误文案 |
@@ -567,13 +568,21 @@ ImageP/
 │   ├── io.github.imagep.ImageP.metainfo.xml.in
 │   └── icons/hicolor/scalable/apps/io.github.imagep.ImageP.svg
 ├── src/
-│   ├── meson.build             # 可执行文件 imagep 的源列表与依赖
-│   ├── main.vala
+│   ├── meson.build             # 可执行文件 imagep 的源列表、依赖与 LOCALEDIR 生成
+│   ├── main.vala               # gettext 初始化、Wayland 守卫、入口
+│   ├── config.vala.in          # 生成 ImageP.LOCALEDIR 的模板
+│   ├── i18n.vala               # GETTEXT_PACKAGE 与 _() 辅助
 │   ├── application.vala
 │   ├── window.vala
 │   ├── image-view.vala
 │   ├── image-loader.vala
 │   └── image-list.vala
+├── po/
+│   ├── meson.build             # i18n.gettext('imagep')，安装 .mo
+│   ├── POTFILES.in             # 含 UI 文案的源文件清单
+│   ├── LINGUAS                 # 语言列表：zh_CN
+│   ├── imagep.pot              # 由 xgettext 生成的消息模板
+│   └── zh_CN.po                # 简体中文翻译
 ├── tests/
 │   ├── meson.build             # 两个无头测试可执行文件
 │   ├── test-image-list.vala
@@ -581,7 +590,7 @@ ImageP/
 └── docs/
 ```
 
-`src/meson.build` 建议声明顺序：`main.vala, application.vala, window.vala, image-view.vala, image-loader.vala, image-list.vala`；依赖 `gtk4`、`libadwaita-1`、`glib-2.0`、`gio-2.0`、`gobject-2.0`。
+`src/meson.build` 建议声明顺序：`main.vala, application.vala, window.vala, image-view.vala, image-loader.vala, image-list.vala, i18n.vala`，并加入 configure 生成的 `config.vala`；依赖 `gtk4`、`libadwaita-1`、`glib-2.0`、`gio-2.0`、`gobject-2.0`。
 
 Wayland 类型判定需要 `Gdk.Wayland.Display`，它位于 valac 发行包自带的 `gtk4-wayland.vapi`（依赖 `wayland-client.vapi`）。这两个 VAPI 没有 pkg-config 模块，须以编译参数加入：
 
@@ -593,11 +602,11 @@ vala_args: ['--pkg=gtk4-wayland', '--pkg=wayland-client']
 
 `tests/meson.build` 单独编译 `image-list.vala` / `image-loader.vala`（或链接为静态库），不链接 GTK 窗口代码，保证无头可跑。
 
-## 10. 扩展点（不改变 v0.1 契约）
+## 10. 扩展点与已实现能力（不改变 v0.1 契约）
 
 | 未来需求 | 预留方式 | v0.1 状态 |
 | --- | --- | --- |
-| i18n | 所有 UI 文案集中为常量，后续替换为 `_()` + gettext；`intl` 初始化放入 `main()` | 英文硬编码，无 gettext 依赖 |
+| i18n | **已实现**（双语：英语源语言 + `zh_CN`）。`main()` 在 GTK 前执行 `Intl.setlocale`、`Intl.bindtextdomain("imagep", localedir)`、`Intl.textdomain("imagep")`；`localedir` 由 Meson 按安装前缀生成到 `ImageP.LOCALEDIR`。UI 文案统一经 `src/i18n.vala` 的 `_()` 调用 `GLib.dgettext`，`.mo` 安装在 `<localedir>/<lang>/LC_MESSAGES/imagep.mo`；源字符串为英语，缺失翻译时回退英语 | 已实现，当前提供英语与简体中文 |
 | 更多格式/沙箱解码 | 保持 `ImageLoader.load()` 契约，内部可替换为 glycin 或外部解码器；未来可对 APNG/JP2/HDR/动画等特定格式做 scoped `Gly.Loader` 回退 | gdk-pixbuf（Arch 上经 glycin 后端） |
 | 超大图分块渲染 | `ImageView` 内部可实现瓦片后端，公开属性/信号不变 | 单纹理，超大图允许失败 |
 | 允许 FIT 放大 | 已提供 `ImageView.allow_upscale` | 默认 `false` |

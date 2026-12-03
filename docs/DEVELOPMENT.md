@@ -26,6 +26,7 @@ ImageP 是一个轻量图片查看器：GTK4 + Vala，仅支持 Linux Wayland。
 | gtk4 | 4.12 | UI 工具包 |
 | libadwaita-1 | 1.4 | GNOME 风格控件 |
 | gdk-pixbuf | 随 GTK4 | 图片解码；格式取决于已安装 loader |
+| gettext | — | 构建期 `xgettext` / `msgfmt`，用于生成 POT 与编译 `.mo` |
 | pkg-config | — | 依赖探测 |
 
 实测开发环境（基准环境）：
@@ -51,13 +52,13 @@ ImageP 是一个轻量图片查看器：GTK4 + Vala，仅支持 Linux Wayland。
 ### Arch / CachyOS
 
 ```bash
-sudo pacman -S --needed vala meson ninja gtk4 libadwaita
+sudo pacman -S --needed vala meson ninja gtk4 libadwaita gettext
 ```
 
 ### Debian / Ubuntu
 
 ```bash
-sudo apt install valac meson ninja-build libgtk-4-dev libadwaita-1-dev
+sudo apt install valac meson ninja-build libgtk-4-dev libadwaita-1-dev gettext
 ```
 
 注意：Debian 12（bookworm）的 GTK 4.8 与 libadwaita 1.2 低于本项目下限，
@@ -66,7 +67,7 @@ sudo apt install valac meson ninja-build libgtk-4-dev libadwaita-1-dev
 ### Fedora
 
 ```bash
-sudo dnf install vala meson ninja-build gtk4-devel libadwaita-devel
+sudo dnf install vala meson ninja-build gtk4-devel libadwaita-devel gettext
 ```
 
 安装后建议核对版本：
@@ -425,12 +426,20 @@ ImageP/
 ├── README.md
 ├── src/
 │   ├── meson.build
-│   ├── main.vala                   # 入口、Wayland 守卫
+│   ├── main.vala                   # 入口、gettext 初始化、Wayland 守卫
+│   ├── config.vala.in              # 生成 ImageP.LOCALEDIR
+│   ├── i18n.vala                   # GETTEXT_PACKAGE 与 _()
 │   ├── application.vala            # ImageP.Application : Adw.Application
 │   ├── window.vala                 # ImageP.Window : Adw.ApplicationWindow
 │   ├── image-view.vala             # ImageP.ImageView : Gtk.Widget
 │   ├── image-loader.vala           # ImageP.ImageLoader : GLib.Object
 │   └── image-list.vala             # ImageP.ImageList : GLib.Object
+├── po/
+│   ├── meson.build                 # i18n.gettext('imagep')
+│   ├── POTFILES.in
+│   ├── LINGUAS
+│   ├── imagep.pot
+│   └── zh_CN.po
 ├── tests/
 │   ├── meson.build
 │   ├── test-image-list.vala
@@ -457,7 +466,7 @@ ImageP/
 
 | 类型 | 职责 |
 | --- | --- |
-| `ImageP.Application` | 应用生命周期、单实例、GActions、Wayland 检查 |
+| `ImageP.Application` | 应用生命周期、单实例、GActions、Wayland 检查、About/快捷键窗口 |
 | `ImageP.Window` | 窗口布局、HeaderBar、状态条、Toast、快捷键与文件打开 |
 | `ImageP.ImageView` | 自绘 `snapshot`、缩放/平移手势与锚点计算 |
 | `ImageP.ImageLoader` | 工作线程解码 `Gdk.Pixbuf`，主线程生成 `Gdk.Texture`，`GCancellable` |
@@ -479,3 +488,74 @@ vala-lint -d tests
 
 然后在真实 Wayland 会话中执行 [TESTING.md](TESTING.md) 里与改动相关的 L2
 人工检查项。提交信息与 PR 流程见 [CONTRIBUTING.md](../CONTRIBUTING.md)。
+
+---
+
+## 13. 翻译工作流（i18n）
+
+界面文案以英语为源语言，经 `src/i18n.vala` 的 `_()` 调用 gettext。仅**用户可见**
+字符串使用 `_()`；日志、`debug()`、`warning()` 与面向开发者的错误细节保持英文，
+不进入 POT。
+
+### 13.1 更新消息模板
+
+修改含 UI 文案的源文件后，重新提取 POT：
+
+```bash
+ninja -C build imagep-pot
+```
+
+产物为 `po/imagep.pot`。只有 `po/POTFILES.in` 中列出的文件会被扫描；新增含 UI
+文案的源文件时必须同步加入该清单。
+
+### 13.2 更新已有翻译
+
+把新 msgid 合并进 `po/zh_CN.po`（保留已有译文，新条目标记为 fuzzy/空）：
+
+```bash
+ninja -C build imagep-update-po
+# 或：msgmerge --update po/zh_CN.po po/imagep.pot
+```
+
+逐条翻译并删除 `fuzzy` 标记。规范术语：Zoom=缩放、Fit=适应窗口、
+Original Size=原始大小、Fullscreen=全屏、Shortcuts=快捷键、About=关于、
+Quit=退出、Open Image=打开图片、Previous/Next Image=上一张/下一张。
+`%s`、`%d` 等占位符与原文必须一致；带 `_` 的 mnemonic 需保留。
+
+### 13.3 校验
+
+```bash
+# 语法与格式占位符检查（退出码必须为 0）
+msgfmt --check --check-format -o /dev/null po/zh_CN.po
+
+# 必须无输出：无未翻译条目
+msgattrib --untranslated --no-obsolete po/zh_CN.po
+
+# 必须无输出：无 fuzzy 条目
+grep -n 'fuzzy' po/zh_CN.po
+```
+
+`ninja -C build` 会把 `po/zh_CN.po` 编译为
+`build/po/zh_CN/LC_MESSAGES/imagep.mo`；`ninja -C build install` 安装到
+`<localedir>/zh_CN/LC_MESSAGES/imagep.mo`。
+
+### 13.4 新增语言
+
+1. 在 `po/LINGUAS` 中添加语言代码（每行一个，例如 `de`）。
+2. 从模板初始化：
+
+   ```bash
+   msginit --locale=de --input=po/imagep.pot --output-file=po/de.po
+   ```
+
+3. 完成翻译并删除 fuzzy；按 13.3 节校验。
+4. 重新运行 `meson setup --reconfigure build`（或直接 `ninja -C build`），
+   确认 `.mo` 生成并在安装清单中。
+5. 用对应 locale 实测：
+
+   ```bash
+   LANG=de_DE.UTF-8 ./build/src/imagep
+   ```
+
+注意：`build/` 使用 `--prefix` 指向的 `localedir`；从未安装的构建目录运行时，
+若翻译未安装到该前缀，界面会回退英文。可用 `build-install` 或直接安装后验证。

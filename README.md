@@ -20,8 +20,25 @@ ImageP 是一个刻意保持窄范围的原生图片查看器：单窗口、单�
 - **全屏查看**：`F11` 进入，`Esc` 退出。
 - **状态信息**：文件名、序号 `i/N`、像素尺寸、文件大小、格式。
 - **异步解码**：解码在工作线程完成，切换图片时取消上一次加载，UI 不阻塞。
+- **双语界面**：英语（源语言）与简体中文（`zh_CN`），跟随系统 locale；界面文案经 gettext 本地化。
 - **错误不崩溃**：加载失败以 `Adw.Toast` 呈现，应用保持可用。
 - **Wayland 强校验**：启动时强制 `GDK_BACKEND=wayland`；`WAYLAND_DISPLAY` 缺失时提前报错，并校验 `Gdk.Display` 为 `Gdk.Wayland.Display`（C：`GdkWaylandDisplay`），不满足则向 `stderr` 输出明确错误并以退出码 `1` 结束。
+
+## 语言 / Languages
+
+界面提供**英语**（源语言）与**简体中文**（`zh_CN`），启动时自动跟随系统 locale：
+
+```bash
+# 系统 locale 为中文时显示简体中文
+LANG=zh_CN.UTF-8 imagep
+
+# 英文界面
+LANG=en_US.UTF-8 imagep
+```
+
+翻译由 gettext 驱动，`.mo` 安装在 `<localedir>/<lang>/LC_MESSAGES/imagep.mo`。若当前
+locale 没有对应翻译，界面回退到英语，不影响启动。系统需已生成对应 locale
+（Arch 系可用 `sudo locale-gen`，并确认 `locale -a` 中存在 `zh_CN.UTF-8`）。
 
 ## 支持格式
 
@@ -42,7 +59,6 @@ ImageP 是一个刻意保持窄范围的原生图片查看器：单窗口、单�
 - 动图播放（GIF / 动画 WebP / 动画 AVIF 仅显示首帧）
 - RAW、APNG、JPEG 2000（JP2）、HDR 解码（原因见“支持格式”）
 - 目录内容实时监控（文件增删需重新打开或切换）
-- 国际化（v0.1 不含 i18n，UI 文案为英文硬编码）
 - X11 / Broadway / 其他后端
 - 打印、设为壁纸、分享、上传
 - 图像比较、色彩管理（ICC）、多窗口
@@ -74,6 +90,7 @@ ImageP 是一个刻意保持窄范围的原生图片查看器：单窗口、单�
 | valac | >= 0.56 | 0.56.19 |
 | meson | >= 1.0 | 1.12.1 |
 | ninja | 任意可用版本 | 1.13.2 |
+| gettext（构建期） | `xgettext` / `msgfmt` | 1.0 |
 
 运行时还需要一个可用的 Wayland 合成器（实测：niri）。`GDK_BACKEND=wayland` 由程序自行设置，无需在外部环境中预设。
 
@@ -137,11 +154,19 @@ ImageP/
 ├── src/
 │   ├── meson.build
 │   ├── main.vala
+│   ├── config.vala.in
+│   ├── i18n.vala
 │   ├── application.vala
 │   ├── window.vala
 │   ├── image-view.vala
 │   ├── image-loader.vala
 │   └── image-list.vala
+├── po/
+│   ├── meson.build
+│   ├── POTFILES.in
+│   ├── LINGUAS
+│   ├── imagep.pot
+│   └── zh_CN.po
 ├── tests/
 │   ├── meson.build
 │   ├── test-image-list.vala

@@ -1,0 +1,16 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 ImageP contributors
+
+/*
+ * 本文件由 meson configure_file() 生成，请勿手工修改。
+ * 模板：src/config.vala.in
+ */
+
+namespace ImageP {
+
+/**
+ * 安装时确定的 locale 数据目录，供 main() 的 bindtextdomain 使用。
+ */
+public const string LOCALEDIR = "@LOCALEDIR@";
+
+}

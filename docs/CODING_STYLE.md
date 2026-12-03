@@ -4,7 +4,7 @@
 [Geary Vala Coding Conventions](https://wiki.gnome.org/Apps(2f)Geary(2f)CodingConventions.html)
 与 [vala-lint](https://github.com/vala-lang/vala-lint) 为基础，并结合本项目的
 技术约束：GTK4 + libadwaita、用 Vala 构建 UI（无 Blueprint）、Wayland-only、
-不使用 libgee、v0.1 不启用 i18n。
+不使用 libgee、UI 文案经 gettext 本地化。
 
 > 关键词：**必须（MUST）** 表示不可违反；**应当（SHOULD）** 表示除非有明确
 > 理由，否则必须遵守；**可以（MAY）** 表示可选。若本文与上游约定冲突，
@@ -29,7 +29,7 @@
 | 平台 | Linux + Wayland（不支持 X11） |
 | UI 技术 | GTK4 + libadwaita，Vala 代码构建，无 Blueprint |
 | 容器 | GLib 容器 / 原生数组，无 libgee |
-| i18n | v0.1 不启用；UI 文案英文硬编码 |
+| i18n | 启用；UI 文案经 `_()` + gettext，提供英语与 `zh_CN` |
 
 依赖下限：glib/gio/gobject ≥ 2.76、gtk4 ≥ 4.12、libadwaita-1 ≥ 1.4、
 valac ≥ 0.56、meson ≥ 1.0、ninja。不得引入上述之外的运行时库。
@@ -301,7 +301,7 @@ private void open_clicked () {
 - 摘要之后空一行，再写细节；参数、返回值、异常分别使用 `@param`、
   `@return`、`@throws`。
 - 私有成员**应当**在行为不直观时添加注释，但不强制 Valadoc。
-- UI 文案与代码标识符使用英文；注释与 Valadoc 使用中文（v0.1 决策）。
+- UI 文案以英文为源字符串，所有用户可见文案必须经 `_()` 包裹；代码标识符使用英文；注释与 Valadoc 使用中文。
 
 ```vala
 /**
@@ -351,7 +351,7 @@ public async ImageP.LoadResult load (GLib.File file) throws ImageP.LoaderError {
   程序缺陷。
 - 打开失败时不得破坏已有图片与导航状态（见 SPEC FR-10）。
 
-| 错误 | Toast 文案（英文，硬编码） | 日志级别 |
+| 错误 | Toast 文案（英文 msgid，经 `_()`） | 日志级别 |
 | --- | --- | --- |
 | `IO` | `Cannot read file: <name>` | `warning` |
 | `UNSUPPORTED_FORMAT` | `Unsupported image format: <name>` | `warning` |
@@ -474,8 +474,8 @@ private void decode_in_worker () {
 - 缩放常量固定：范围 `[0.05, 32.0]`，滚轮步进 `1.2`，双击在 FIT 与 ORIGINAL
   之间切换；缩放模式术语使用 `FIT` / `ORIGINAL` / `FREE`。
 - 样式优先使用 Adwaita 语义类名，**禁止**硬编码颜色值。
-- v0.1 **不启用 i18n**：**禁止**使用 `_()`、`ngettext` 等 gettext 宏，直到
-  i18n 基础设施落地。
+- **所有用户可见文案必须经 `_()`**：漏包会导致该条目无法翻译。日志、
+  `debug()`、`warning()` 与面向开发者的错误细节保持英文，不得翻译。
 
 ---
 

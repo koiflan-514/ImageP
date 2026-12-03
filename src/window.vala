@@ -59,7 +59,7 @@ public class Window : Adw.ApplicationWindow {
     private Gtk.Overlay content_overlay = new Gtk.Overlay ();
     private Gtk.Box empty_state = new Gtk.Box (Gtk.Orientation.VERTICAL, 12);
 
-    private Gtk.Label file_label = new Gtk.Label ("No image");
+    private Gtk.Label file_label = new Gtk.Label (_ ("No image"));
     private Gtk.Label index_label = new Gtk.Label ("");
     private Gtk.Label dimensions_label = new Gtk.Label ("");
     private Gtk.Label size_label = new Gtk.Label ("");
@@ -234,16 +234,16 @@ public class Window : Adw.ApplicationWindow {
 
     private Gtk.Widget build_header_bar () {
         var open_button = new Gtk.Button.from_icon_name ("folder-open-symbolic");
-        open_button.set_tooltip_text ("Open file (Ctrl+O)");
+        open_button.set_tooltip_text (_ ("Open file (Ctrl+O)"));
         open_button.set_action_name ("win.open");
         this.header_bar.pack_start (open_button);
 
         var previous_button = new Gtk.Button.from_icon_name ("go-previous-symbolic");
-        previous_button.set_tooltip_text ("Previous image (Left)");
+        previous_button.set_tooltip_text (_ ("Previous image (Left)"));
         previous_button.set_action_name ("win.previous");
 
         var next_button = new Gtk.Button.from_icon_name ("go-next-symbolic");
-        next_button.set_tooltip_text ("Next image (Right)");
+        next_button.set_tooltip_text (_ ("Next image (Right)"));
         next_button.set_action_name ("win.next");
 
         var navigation_box = new Gtk.Box (Gtk.Orientation.HORIZONTAL, 0);
@@ -270,14 +270,14 @@ public class Window : Adw.ApplicationWindow {
 
     private Gtk.Widget build_menu_button () {
         var menu = new GLib.Menu ();
-        menu.append ("Fullscreen", "win.fullscreen");
-        menu.append ("Keyboard Shortcuts", "app.shortcuts");
-        menu.append ("About ImageP", "app.about");
-        menu.append ("Quit", "app.quit");
+        menu.append (_ ("Fullscreen"), "win.fullscreen");
+        menu.append (_ ("Keyboard Shortcuts"), "app.shortcuts");
+        menu.append (_ ("About ImageP"), "app.about");
+        menu.append (_ ("Quit"), "app.quit");
 
         var menu_button = new Gtk.MenuButton ();
         menu_button.set_icon_name ("open-menu-symbolic");
-        menu_button.set_tooltip_text ("Main menu");
+        menu_button.set_tooltip_text (_ ("Main menu"));
         menu_button.set_menu_model (menu);
         return menu_button;
     }
@@ -291,15 +291,15 @@ public class Window : Adw.ApplicationWindow {
         icon.add_css_class ("dim-label");
         this.empty_state.append (icon);
 
-        var title = new Gtk.Label ("Open an image to start viewing");
+        var title = new Gtk.Label (_ ("Open an image to start viewing"));
         title.add_css_class ("title-2");
         this.empty_state.append (title);
 
-        var hint = new Gtk.Label ("Press Ctrl+O or drag an image here");
+        var hint = new Gtk.Label (_ ("Press Ctrl+O or drag an image here"));
         hint.add_css_class ("dim-label");
         this.empty_state.append (hint);
 
-        var open_button = new Gtk.Button.with_label ("Open Image");
+        var open_button = new Gtk.Button.with_label (_ ("Open Image"));
         open_button.set_halign (Gtk.Align.CENTER);
         open_button.set_action_name ("win.open");
         this.empty_state.append (open_button);
@@ -416,7 +416,7 @@ public class Window : Adw.ApplicationWindow {
         }
 
         if (file_type == GLib.FileType.DIRECTORY) {
-            this.show_error ("Cannot read file: %s".printf (file.get_basename ()));
+            this.show_error (_ ("Cannot read file: %s").printf (file.get_basename ()));
             this.finish_request (request);
             return;
         }
@@ -562,11 +562,11 @@ public class Window : Adw.ApplicationWindow {
         }
 
         if (error is ImageP.LoaderError.IO || error is GLib.IOError) {
-            this.show_error ("Cannot read file: %s".printf (file.get_basename ()));
+            this.show_error (_ ("Cannot read file: %s").printf (file.get_basename ()));
         } else if (error is ImageP.LoaderError.UNSUPPORTED_FORMAT) {
-            this.show_error ("Unsupported image format: %s".printf (file.get_basename ()));
+            this.show_error (_ ("Unsupported image format: %s").printf (file.get_basename ()));
         } else {
-            this.show_error ("Failed to decode image: %s".printf (file.get_basename ()));
+            this.show_error (_ ("Failed to decode image: %s").printf (file.get_basename ()));
         }
     }
 
@@ -626,7 +626,7 @@ public class Window : Adw.ApplicationWindow {
     }
 
     private void update_empty_status () {
-        this.file_label.set_text ("No image");
+        this.file_label.set_text (_ ("No image"));
         this.index_label.set_text ("");
         this.dimensions_label.set_text ("");
         this.size_label.set_text ("");
@@ -700,13 +700,13 @@ public class Window : Adw.ApplicationWindow {
     internal async void present_open_dialog () {
         debug ("Opening file dialog");
         var images_filter = new Gtk.FileFilter ();
-        images_filter.set_filter_name ("Images");
+        images_filter.set_filter_name (_ ("Images"));
         foreach (string mime_type in ImageP.ImageLoader.supported_mime_types ()) {
             images_filter.add_mime_type (mime_type);
         }
 
         var all_filter = new Gtk.FileFilter ();
-        all_filter.set_filter_name ("All files");
+        all_filter.set_filter_name (_ ("All files"));
         all_filter.add_pattern ("*");
 
         var filters = new GLib.ListStore (typeof (Gtk.FileFilter));
@@ -714,7 +714,7 @@ public class Window : Adw.ApplicationWindow {
         filters.append (all_filter);
 
         var dialog = new Gtk.FileDialog ();
-        dialog.set_title ("Open Image");
+        dialog.set_title (_ ("Open Image"));
         dialog.set_modal (true);
         dialog.set_filters (filters);
         dialog.set_default_filter (images_filter);
@@ -736,7 +736,7 @@ public class Window : Adw.ApplicationWindow {
 
             warning ("Open dialog failed: %s", e.message);
             if (!this.is_closed) {
-                this.show_error ("Cannot open file chooser");
+                this.show_error (_ ("Cannot open file chooser"));
             }
         }
     }
@@ -823,11 +823,11 @@ public class Window : Adw.ApplicationWindow {
     private void on_zoom_changed (double zoom) {
         debug ("Zoom changed: %.4f", zoom);
         string percentage = "%d%%".printf ((int) (zoom * 100.0 + 0.5));
-        this.zoom_in_button.set_tooltip_text ("Zoom in (%s)".printf (percentage));
-        this.zoom_out_button.set_tooltip_text ("Zoom out (%s)".printf (percentage));
-        this.zoom_fit_button.set_tooltip_text ("Fit to window (%s)".printf (percentage));
+        this.zoom_in_button.set_tooltip_text (_ ("Zoom in (%s)").printf (percentage));
+        this.zoom_out_button.set_tooltip_text (_ ("Zoom out (%s)").printf (percentage));
+        this.zoom_fit_button.set_tooltip_text (_ ("Fit to window (%s)").printf (percentage));
         this.zoom_original_button.set_tooltip_text (
-            "Original size (%s)".printf (percentage));
+            _ ("Original size (%s)").printf (percentage));
     }
 
     private void on_fullscreen_changed (GLib.Object sender, GLib.ParamSpec spec) {

@@ -1,0 +1,165 @@
+# SOME DESCRIPTIVE TITLE.
+# Copyright (C) YEAR THE PACKAGE'S COPYRIGHT HOLDER
+# This file is distributed under the same license as the imagep package.
+# FIRST AUTHOR <EMAIL@ADDRESS>, YEAR.
+#
+#, fuzzy
+msgid ""
+msgstr ""
+"Project-Id-Version: imagep\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-03 13:29+0800\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Language: \n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=CHARSET\n"
+"Content-Transfer-Encoding: 8bit\n"
+
+#: src/application.vala:196
+msgid "Version 0.1.0"
+msgstr ""
+
+#: src/application.vala:200
+msgid "A lightweight image viewer for Wayland."
+msgstr ""
+
+#: src/application.vala:211
+msgid "Licensed under the GNU General Public License v3.0 or later."
+msgstr ""
+
+#: src/application.vala:215 src/window.vala:275
+msgid "About ImageP"
+msgstr ""
+
+#: src/application.vala:238
+msgid "Open file"
+msgstr ""
+
+#: src/application.vala:239
+msgid "Next image"
+msgstr ""
+
+#: src/application.vala:240
+msgid "Previous image"
+msgstr ""
+
+#: src/application.vala:241
+msgid "Zoom in"
+msgstr ""
+
+#: src/application.vala:242
+msgid "Zoom out"
+msgstr ""
+
+#: src/application.vala:243
+msgid "Original size (100%)"
+msgstr ""
+
+#: src/application.vala:244
+msgid "Fit to window"
+msgstr ""
+
+#: src/application.vala:245
+msgid "Toggle fullscreen"
+msgstr ""
+
+#: src/application.vala:246
+msgid "Leave fullscreen"
+msgstr ""
+
+#: src/application.vala:247
+msgid "Keyboard shortcuts"
+msgstr ""
+
+#: src/application.vala:248 src/window.vala:276
+msgid "Quit"
+msgstr ""
+
+#: src/application.vala:272 src/window.vala:274
+msgid "Keyboard Shortcuts"
+msgstr ""
+
+#: src/window.vala:62 src/window.vala:629
+msgid "No image"
+msgstr ""
+
+#: src/window.vala:237
+msgid "Open file (Ctrl+O)"
+msgstr ""
+
+#: src/window.vala:242
+msgid "Previous image (Left)"
+msgstr ""
+
+#: src/window.vala:246
+msgid "Next image (Right)"
+msgstr ""
+
+#: src/window.vala:273
+msgid "Fullscreen"
+msgstr ""
+
+#: src/window.vala:280
+msgid "Main menu"
+msgstr ""
+
+#: src/window.vala:294
+msgid "Open an image to start viewing"
+msgstr ""
+
+#: src/window.vala:298
+msgid "Press Ctrl+O or drag an image here"
+msgstr ""
+
+#: src/window.vala:302 src/window.vala:717
+msgid "Open Image"
+msgstr ""
+
+#: src/window.vala:419 src/window.vala:565
+#, c-format
+msgid "Cannot read file: %s"
+msgstr ""
+
+#: src/window.vala:567
+#, c-format
+msgid "Unsupported image format: %s"
+msgstr ""
+
+#: src/window.vala:569
+#, c-format
+msgid "Failed to decode image: %s"
+msgstr ""
+
+#: src/window.vala:703
+msgid "Images"
+msgstr ""
+
+#: src/window.vala:709
+msgid "All files"
+msgstr ""
+
+#: src/window.vala:739
+msgid "Cannot open file chooser"
+msgstr ""
+
+#: src/window.vala:826
+#, c-format
+msgid "Zoom in (%s)"
+msgstr ""
+
+#: src/window.vala:827
+#, c-format
+msgid "Zoom out (%s)"
+msgstr ""
+
+#: src/window.vala:828
+#, c-format
+msgid "Fit to window (%s)"
+msgstr ""
+
+#: src/window.vala:830
+#, c-format
+msgid "Original size (%s)"
+msgstr ""

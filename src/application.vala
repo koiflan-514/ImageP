@@ -193,11 +193,11 @@ public class Application : Adw.Application {
         name_label.add_css_class ("title-1");
         content.append (name_label);
 
-        var version_label = new Gtk.Label ("Version 0.1.0");
+        var version_label = new Gtk.Label (_ ("Version 0.1.0"));
         version_label.add_css_class ("dim-label");
         content.append (version_label);
 
-        var summary_label = new Gtk.Label ("A lightweight image viewer for Wayland.");
+        var summary_label = new Gtk.Label (_ ("A lightweight image viewer for Wayland."));
         summary_label.set_wrap (true);
         summary_label.set_justify (Gtk.Justification.CENTER);
         content.append (summary_label);
@@ -208,11 +208,11 @@ public class Application : Adw.Application {
         content.append (id_label);
 
         var license_label = new Gtk.Label (
-            "Licensed under the GNU General Public License v3.0 or later.");
+            _ ("Licensed under the GNU General Public License v3.0 or later."));
         license_label.add_css_class ("dim-label");
         content.append (license_label);
 
-        this.present_secondary_window ("About ImageP", content, 380);
+        this.present_secondary_window (_ ("About ImageP"), content, 380);
     }
 
     /**
@@ -235,17 +235,17 @@ public class Application : Adw.Application {
             "Ctrl+Q",
         };
         string[] descriptions = {
-            "Open file",
-            "Next image",
-            "Previous image",
-            "Zoom in",
-            "Zoom out",
-            "Original size (100%)",
-            "Fit to window",
-            "Toggle fullscreen",
-            "Leave fullscreen",
-            "Keyboard shortcuts",
-            "Quit",
+            _ ("Open file"),
+            _ ("Next image"),
+            _ ("Previous image"),
+            _ ("Zoom in"),
+            _ ("Zoom out"),
+            _ ("Original size (100%)"),
+            _ ("Fit to window"),
+            _ ("Toggle fullscreen"),
+            _ ("Leave fullscreen"),
+            _ ("Keyboard shortcuts"),
+            _ ("Quit"),
         };
 
         var grid = new Gtk.Grid ();
@@ -269,7 +269,7 @@ public class Application : Adw.Application {
             grid.attach (description_label, 1, i, 1, 1);
         }
 
-        this.present_secondary_window ("Keyboard Shortcuts", grid, 360);
+        this.present_secondary_window (_ ("Keyboard Shortcuts"), grid, 360);
     }
 
     /**

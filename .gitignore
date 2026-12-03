@@ -19,9 +19,6 @@ compile_commands.json
 .cache/
 .vala-lint/
 
-# i18n：v0.1 不启用 i18n，.pot 暂不需要
-po/*.pot
-
 # Flatpak 构建
 .flatpak-builder/
 

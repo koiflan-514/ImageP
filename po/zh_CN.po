@@ -1,0 +1,164 @@
+# Simplified Chinese translation for ImageP.
+# Copyright (C) 2026 ImageP contributors
+# This file is distributed under the same license as the imagep package.
+#
+msgid ""
+msgstr ""
+"Project-Id-Version: imagep 0.1.0\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2026-12-03 13:29+0800\n"
+"PO-Revision-Date: 2026-12-03 13:29+0800\n"
+"Last-Translator: ImageP contributors\n"
+"Language-Team: Chinese (Simplified)\n"
+"Language: zh_CN\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+#: src/application.vala:196
+msgid "Version 0.1.0"
+msgstr "版本 0.1.0"
+
+#: src/application.vala:200
+msgid "A lightweight image viewer for Wayland."
+msgstr "面向 Wayland 的轻量级图片查看器。"
+
+#: src/application.vala:211
+msgid "Licensed under the GNU General Public License v3.0 or later."
+msgstr "依据 GNU 通用公共许可证第 3 版或更高版本授权。"
+
+#: src/application.vala:215 src/window.vala:275
+msgid "About ImageP"
+msgstr "关于 ImageP"
+
+#: src/application.vala:238
+msgid "Open file"
+msgstr "打开文件"
+
+#: src/application.vala:239
+msgid "Next image"
+msgstr "下一张图片"
+
+#: src/application.vala:240
+msgid "Previous image"
+msgstr "上一张图片"
+
+#: src/application.vala:241
+msgid "Zoom in"
+msgstr "放大"
+
+#: src/application.vala:242
+msgid "Zoom out"
+msgstr "缩小"
+
+#: src/application.vala:243
+msgid "Original size (100%)"
+msgstr "原始大小（100%）"
+
+#: src/application.vala:244
+msgid "Fit to window"
+msgstr "适应窗口"
+
+#: src/application.vala:245
+msgid "Toggle fullscreen"
+msgstr "切换全屏"
+
+#: src/application.vala:246
+msgid "Leave fullscreen"
+msgstr "退出全屏"
+
+#: src/application.vala:247
+msgid "Keyboard shortcuts"
+msgstr "快捷键"
+
+#: src/application.vala:248 src/window.vala:276
+msgid "Quit"
+msgstr "退出"
+
+#: src/application.vala:272 src/window.vala:274
+msgid "Keyboard Shortcuts"
+msgstr "快捷键"
+
+#: src/window.vala:62 src/window.vala:629
+msgid "No image"
+msgstr "无图片"
+
+#: src/window.vala:237
+msgid "Open file (Ctrl+O)"
+msgstr "打开文件（Ctrl+O）"
+
+#: src/window.vala:242
+msgid "Previous image (Left)"
+msgstr "上一张图片（左方向键）"
+
+#: src/window.vala:246
+msgid "Next image (Right)"
+msgstr "下一张图片（右方向键）"
+
+#: src/window.vala:273
+msgid "Fullscreen"
+msgstr "全屏"
+
+#: src/window.vala:280
+msgid "Main menu"
+msgstr "主菜单"
+
+#: src/window.vala:294
+msgid "Open an image to start viewing"
+msgstr "打开一张图片开始查看"
+
+#: src/window.vala:298
+msgid "Press Ctrl+O or drag an image here"
+msgstr "按 Ctrl+O 或将图片拖放到此处"
+
+#: src/window.vala:302 src/window.vala:717
+msgid "Open Image"
+msgstr "打开图片"
+
+#: src/window.vala:419 src/window.vala:565
+#, c-format
+msgid "Cannot read file: %s"
+msgstr "无法读取文件：%s"
+
+#: src/window.vala:567
+#, c-format
+msgid "Unsupported image format: %s"
+msgstr "不支持的图片格式：%s"
+
+#: src/window.vala:569
+#, c-format
+msgid "Failed to decode image: %s"
+msgstr "无法解码图片：%s"
+
+#: src/window.vala:703
+msgid "Images"
+msgstr "图片"
+
+#: src/window.vala:709
+msgid "All files"
+msgstr "所有文件"
+
+#: src/window.vala:739
+msgid "Cannot open file chooser"
+msgstr "无法打开文件选择器"
+
+#: src/window.vala:826
+#, c-format
+msgid "Zoom in (%s)"
+msgstr "放大（%s）"
+
+#: src/window.vala:827
+#, c-format
+msgid "Zoom out (%s)"
+msgstr "缩小（%s）"
+
+#: src/window.vala:828
+#, c-format
+msgid "Fit to window (%s)"
+msgstr "适应窗口（%s）"
+
+#: src/window.vala:830
+#, c-format
+msgid "Original size (%s)"
+msgstr "原始大小（%s）"

@@ -33,8 +33,11 @@ add_project_arguments([
     '-Wno-unused-parameter',
     '-Wno-unused-variable',
     '-Wno-unused-but-set-variable',
+    # Vala 的 Intl 绑定包含 glib/gi18n-lib.h；该头要求构建期定义域名。
+    '-DGETTEXT_PACKAGE="imagep"',
 ], language: 'c')
 
 subdir('src')
 subdir('data')
+subdir('po')
 subdir('tests')

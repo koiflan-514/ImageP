@@ -1,6 +1,6 @@
 # ImageP 需求规格说明书（SPEC）
 
-- 文档版本：1.0（对应应用版本 0.1.0）
+- 文档版本：1.1（对应应用版本 0.1.0）
 - 状态：基线（Baseline）
 - 适用平台：Linux / Wayland
 - 关联文档：[ARCHITECTURE.md](ARCHITECTURE.md)、[TESTING.md](TESTING.md)
@@ -12,7 +12,7 @@
 - **可测试性**：每条功能需求至少包含一条可用"Given / When / Then"表述或以明确判据描述的验收标准（AC）。
 - **优先级**：v0.1 全部 FR 均为必须实现；NFR 中标注"目标值"的条款按第 3 节的测量口径判定。
 - **范围**：仅覆盖单窗口、单张图片查看。任何未在本文列出的行为均视为范围外，不得作为 v0.1 验收依据。
-- **UI 文案**：v0.1 不含 i18n，界面文案使用英文硬编码；文档、注释使用中文。
+- **UI 文案**：源语言为英语，界面文案经 `_()` 与 gettext 本地化；当前提供简体中文（`zh_CN`），启动时跟随系统 locale。文档、注释使用中文。
 - **错误原则**：任何用户输入（含恶意/损坏文件）都不得导致进程崩溃或未捕获异常。
 
 ## 2. 功能需求（FR）
@@ -343,6 +343,25 @@
 - AC-15.1 Given 无参数启动，When 查看窗口，Then 显示空状态与可用打开入口，导航/缩放控件禁用。
 - AC-15.2 Given 空状态，When 打开有效图片，Then 空状态消失，控件恢复可用。
 
+### FR-16 双语界面（国际化）
+
+**描述**：界面支持英语（源语言）与简体中文（`zh_CN`），默认跟随系统 locale。
+
+**规则**：
+
+1. `main()` 在 GTK/GDK 初始化前调用 `Intl.setlocale(LocaleCategory.ALL, "")`、`Intl.bindtextdomain("imagep", localedir)` 与 `Intl.textdomain("imagep")`；`localedir` 由构建系统按安装前缀生成。
+2. 所有用户可见文案——HeaderBar 按钮 tooltip、主菜单、空状态、状态条 “No image”、错误 toast、文件对话框标题与过滤器名、About 窗口、快捷键窗口——必须经 `_()` 提取到 gettext。日志、debug 输出与面向开发者的错误细节不翻译。
+3. 构建使用 Meson `i18n.gettext('imagep', preset: 'glib')`；`po/POTFILES.in` 列出含 UI 文案的源文件，`po/LINGUAS` 声明语言，编译后的 `.mo` 安装到 `<localedir>/<lang>/LC_MESSAGES/imagep.mo`。
+4. 当前必须提供完整的 `po/zh_CN.po`：无 fuzzy、无未翻译条目，`%s` 等格式占位符与原文一致，PO 头含 `Language: zh_CN` 与完整 `Plural-Forms`。
+5. locale 不可用或未安装对应 `.mo` 时回退到英文源字符串，不得崩溃或拒绝启动。
+
+**验收标准**：
+
+- AC-16.1 Given 系统存在 `zh_CN.UTF-8` locale 且已安装 `.mo`，When 以 `LANG=zh_CN.UTF-8` 启动，Then HeaderBar tooltip、主菜单、空状态、状态条 `无图片`、About 与快捷键窗口均为简体中文。
+- AC-16.2 Given 以 `LANG=en_US.UTF-8`（或 `C.UTF-8`）启动，When 查看同一组界面，Then 全部文案为英文源字符串。
+- AC-16.3 Given 中文 locale，When 分别打开不存在文件、不支持格式的文件与目录，Then toast 文案为「无法读取文件：%s」（不存在文件与目录）或「不支持的图片格式：%s」（不支持格式），进程不崩溃。
+- AC-16.4 Given 任意 locale，When 执行 `msgfmt --check --check-format po/zh_CN.po`，Then 退出码为 0，且 `msgattrib --untranslated` 无输出、PO 中无 `fuzzy` 标记。
+
 ## 3. 非功能需求（NFR）
 
 ### NFR-01 启动性能
@@ -390,9 +409,9 @@
 
 ### NFR-09 构建与依赖
 
-1. 依赖下限：glib/gio/gobject ≥ 2.76、gtk4 ≥ 4.12、libadwaita-1 ≥ 1.4、valac ≥ 0.56、meson ≥ 1.0。
+1. 依赖下限：glib/gio/gobject ≥ 2.76、gtk4 ≥ 4.12、libadwaita-1 ≥ 1.4、valac ≥ 0.56、meson ≥ 1.0；构建期另需 gettext（`xgettext`/`msgfmt`，由 Meson i18n 模块调用）。
 2. `meson setup build && ninja -C build` 在干净环境中一次成功，项目代码零编译警告。
-3. 不引入除上述依赖外的运行时库（gdk-pixbuf 随 GTK 提供）。
+3. 不引入除上述依赖外的运行时库（gdk-pixbuf 随 GTK 提供；gettext 运行时由 libc 提供）。
 
 ### NFR-10 可测试性
 
@@ -402,7 +421,7 @@
 
 ### NFR-11 安装与打包
 
-1. 通过 meson 安装：可执行文件到 `bindir`、desktop 到 `datadir/applications`、metainfo 到 `datadir/metainfo`、SVG 到 `datadir/icons/hicolor/scalable/apps`。
+1. 通过 meson 安装：可执行文件到 `bindir`、desktop 到 `datadir/applications`、metainfo 到 `datadir/metainfo`、SVG 到 `datadir/icons/hicolor/scalable/apps`、翻译到 `localedir/<lang>/LC_MESSAGES`。
 2. desktop 文件声明 `image/png;image/jpeg;image/gif;image/bmp;image/webp;image/tiff;image/x-icon;image/vnd.microsoft.icon;image/avif;image/heic;image/heif;image/jxl;image/svg+xml;image/svg+xml-compressed;image/x-qoi;image/qoi;image/x-exr;image/x-dds;` 等 MIME 关联，并以 `io.github.imagep.ImageP` 作为启动 ID。
 3. metainfo 通过 `appstreamcli validate`（工具可用时）；图标文件名与 App ID 一致。
 
@@ -426,7 +445,7 @@
 | 平台 | X11、Wayland 以外的后端、Windows、macOS、移动端 |
 | 集成 | 打印、分享、上传、设为壁纸、外部编辑器调用 |
 | 系统 | 目录实时监控（inotify）、多窗口、多显示器专属布局、会话恢复 |
-| 其他 | i18n（v0.1）、插件系统、脚本接口、图像比较 |
+| 其他 | 插件系统、脚本接口、图像比较 |
 
 ## 5. 术语表
 
@@ -458,6 +477,7 @@
 | FR-12 / FR-14 | `Window`、`Application` | 人工 |
 | FR-13 | `Application` | 人工 |
 | FR-15 | `Window`、`ImageView` | 人工 |
+| FR-16 | `main`、`Application`、`Window`、`po/` | 人工（中英对照）+ `msgfmt` 校验 |
 | NFR-01…04 | 全体 | 基准测量 |
 | NFR-05…06 | `ImageLoader`、`ImageList` | 单元 + 人工压力 |
 | NFR-07…12 | 构建与打包 | CI / vala-lint / appstreamcli |

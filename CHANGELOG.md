@@ -10,6 +10,10 @@
 
 ### Added
 
+- 双语界面：英语（源语言）与简体中文（`zh_CN`），启动时跟随系统 locale。
+  `main()` 在 GTK 初始化前调用 gettext/locale 初始化；全部用户可见文案经
+  `_()` 提取到 `po/imagep.pot`，Meson i18n 模块把 `.mo` 安装到
+  `<localedir>/<lang>/LC_MESSAGES`。新增 `po/zh_CN.po`（35 条翻译，零 fuzzy）。
 - 新增 AVIF、HEIC、HEIF、JXL、SVG、SVGZ、QOI、EXR、DDS 格式关联
   （desktop `MimeType` 与 AppStream `mediatype`），运行时由
   gdk-pixbuf（Arch 上经 glycin 后端）提供，`src/` 源码零改动。
