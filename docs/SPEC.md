@@ -300,13 +300,13 @@
 
 **规则**：
 
-1. `app.about` 展示应用名 `ImageP`、版本 `0.1.0`、App ID、MIT 许可证、简短描述；来源为编译期常量或 metainfo，不联网。
+1. `app.about` 展示应用名 `ImageP`、版本 `0.1.0`、App ID、GPL-3.0-or-later 许可证、简短描述；来源为编译期常量或 metainfo，不联网。
 2. `app.shortcuts`（`F1`）展示 FR-12 的完整快捷键表；实现形式为应用内对话框/窗口即可。
 3. 两者均为非模态或可关闭，关闭后不影响主窗口状态。
 
 **验收标准**：
 
-- AC-14.1 Given 主窗口，When 触发 `app.about`，Then 显示的信息与 `0.1.0`、MIT、`io.github.imagep.ImageP` 一致。
+- AC-14.1 Given 主窗口，When 触发 `app.about`，Then 显示的信息与 `0.1.0`、GPL-3.0-or-later、`io.github.imagep.ImageP` 一致。
 - AC-14.2 Given 主窗口，When 按 `F1`，Then 显示包含全部 11 组快捷键的帮助界面。
 - AC-14.3 Given 帮助界面打开，When 关闭，Then 当前图片、缩放、全屏状态不变。
 

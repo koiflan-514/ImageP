@@ -10,7 +10,7 @@
 
 ImageP 是一个轻量图片查看器：GTK4 + Vala，仅支持 Linux Wayland。
 应用 ID 为 `io.github.imagep.ImageP`，可执行文件为 `imagep`，Vala 命名空间为
-`ImageP`，版本 `0.1.0`，许可证 MIT。
+`ImageP`，版本 `0.1.0`，许可证 `GPL-3.0-or-later`。
 
 ---
 

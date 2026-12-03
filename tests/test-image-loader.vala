@@ -1,9 +1,5 @@
-/* test-image-loader.vala
- *
- * Copyright (c) 2026 ImageP contributors
- *
- * SPDX-License-Identifier: MIT
- */
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 ImageP contributors
 
 private class LoadOutcome : GLib.Object {
     public ImageP.LoadResult? result = null;

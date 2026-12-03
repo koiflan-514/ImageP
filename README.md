@@ -8,7 +8,7 @@ ImageP 是一个刻意保持窄范围的原生图片查看器：单窗口、单�
 - App ID：`io.github.imagep.ImageP`
 - 可执行文件：`imagep`
 - 平台：仅 Linux / Wayland
-- 许可证：MIT
+- 许可证：GPL-3.0-or-later
 
 ## 特性
 
@@ -159,4 +159,5 @@ ImageP/
 
 ## 许可证
 
-本项目以 MIT 许可证发布，详见 [LICENSE](LICENSE)。
+本项目以 GNU 通用公共许可证第 3 版（或任何更新版本）发布，SPDX 标识为
+`GPL-3.0-or-later`，详见 [LICENSE](LICENSE)。

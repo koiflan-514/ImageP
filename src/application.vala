@@ -1,9 +1,5 @@
-/* application.vala
- *
- * Copyright (c) 2026 ImageP contributors
- *
- * SPDX-License-Identifier: MIT
- */
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 ImageP contributors
 
 namespace ImageP {
 
@@ -194,7 +190,8 @@ public class Application : Adw.Application {
         id_label.set_selectable (true);
         content.append (id_label);
 
-        var license_label = new Gtk.Label ("Licensed under the MIT License.");
+        var license_label = new Gtk.Label (
+            "Licensed under the GNU General Public License v3.0 or later.");
         license_label.add_css_class ("dim-label");
         content.append (license_label);
 

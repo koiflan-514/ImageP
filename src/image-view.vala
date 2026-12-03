@@ -1,9 +1,5 @@
-/* image-view.vala
- *
- * Copyright (c) 2026 ImageP contributors
- *
- * SPDX-License-Identifier: MIT
- */
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 ImageP contributors
 
 namespace ImageP {
 

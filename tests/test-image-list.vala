@@ -1,9 +1,5 @@
-/* test-image-list.vala
- *
- * Copyright (c) 2026 ImageP contributors
- *
- * SPDX-License-Identifier: MIT
- */
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 ImageP contributors
 
 /**
  * 记录列表信号次数，避免测试闭包触发信号连接的 C 函数指针告警。

@@ -190,4 +190,12 @@ style(window): normalize spacing to project rules
 - 作者应及时响应 review；超过合理时间无活动的 PR 可能被关闭，但可随时重开。
 - 大型改动请先开 issue 讨论设计，避免一次性提交难以审查的 PR。
 
+---
+
+## 7. 许可证
+
+本项目以 `GPL-3.0-or-later`（GNU 通用公共许可证第 3 版或任何更新版本）
+发布，详见 [LICENSE](LICENSE)。提交贡献即表示你同意将贡献按同一许可证
+授权。
+
 再次感谢你的贡献。

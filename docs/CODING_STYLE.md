@@ -25,7 +25,7 @@
 | 可执行文件 | `imagep` |
 | Vala 命名空间 | `ImageP` |
 | 版本 | `0.1.0`（SemVer） |
-| 许可证 | MIT |
+| 许可证 | GPL-3.0-or-later |
 | 平台 | Linux + Wayland（不支持 X11） |
 | UI 技术 | GTK4 + libadwaita，Vala 代码构建，无 Blueprint |
 | 容器 | GLib 容器 / 原生数组，无 libgee |
@@ -161,12 +161,8 @@ public class image_loader : GLib.Object {
 每个 `.vala` 文件**必须**以如下许可证头开始（版权行固定）：
 
 ```vala
-/* image-loader.vala
- *
- * Copyright (c) 2026 ImageP contributors
- *
- * SPDX-License-Identifier: MIT
- */
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 ImageP contributors
 ```
 
 ### 4.2 成员顺序
@@ -519,12 +515,8 @@ vala-lint -d tests
 ### 13.1 类骨架
 
 ```vala
-/* image-list.vala
- *
- * Copyright (c) 2026 ImageP contributors
- *
- * SPDX-License-Identifier: MIT
- */
+// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 ImageP contributors
 
 namespace ImageP {
 

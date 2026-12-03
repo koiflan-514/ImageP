@@ -3,8 +3,8 @@
   <id>io.github.imagep.ImageP</id>
   <name>ImageP</name>
   <summary>A lightweight image viewer for Wayland</summary>
-  <metadata_license>MIT</metadata_license>
-  <project_license>MIT</project_license>
+  <metadata_license>FSFAP</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
   <developer id="io.github.imagep">
     <name>ImageP contributors</name>
   </developer>

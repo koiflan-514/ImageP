@@ -8,6 +8,11 @@
 
 ## [Unreleased]
 
+### Changed
+
+- 许可证由 MIT 变更为 GPL-3.0-or-later（GNU 通用公共许可证第 3 版或
+  任何更新版本）。
+
 ### Known Limitations
 
 - 捏合手势与物理按键路径（`Ctrl+O`、方向键、`F11`、`Esc` 等）尚未在
