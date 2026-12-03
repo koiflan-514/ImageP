@@ -196,7 +196,100 @@
 - **失败要显式**：与其在 X11 下"能跑但行为不可预期"，不如启动即报错退出（退出码 1），把问题定位成本降到最低。
 - **代价**：X11 用户无法使用；这是产品范围的自觉取舍，已在 `SPEC.md` 的 Out of Scope 中列明。
 
-## 5. 风险与待验证项
+## 5. 性能与调度调研（2026-12）
+
+测量环境：CachyOS、niri Wayland、valac 0.56.19、GTK 4.24.2、libadwaita 1.10.0；Release 构建。除特别说明外，时间均为墙钟时间，口径为"触发打开到实际提交绘制"。
+
+### 5.1 测量口径修正：从 image ready 到 image painted
+
+早期基线以 "image ready" tick 作为完成标记（纹理赋值后立即记录）。实测该标记比真正上屏早约 **21ms**：纹理赋值只完成 `queue_resize()`，真正的纹理上传与首帧绘制发生在后续帧。改用 `Gdk.FrameClock.after_paint` 记录 "image painted" 标记后，基线修正为：
+
+| 输入 | 修正后基线（打开 → 上屏） |
+| --- | --- |
+| 4K JPEG | 263ms |
+| 4K PNG | 336ms |
+| 4K 16-bit PNG | 423ms |
+
+启示：性能验收与回归必须使用 `after_paint` 口径，否则会系统性低估约 21ms，并可能把优化收益记到错误阶段。
+
+### 5.2 热点分解
+
+串行路径上的主要耗时（同机实测）：
+
+| 阶段 | 实测 | 说明 |
+| --- | --- | --- |
+| `get_file_info()` 探测 | JPEG 72ms / PNG 99ms / 16-bit 141ms | 名为探测，实际会完整解码一次 |
+| `from_file()` 二次解码 | 与上表同量级 | 探测后再解码一次，重复整幅解码 |
+| `GBytes` 复制 | 13–16ms | 4K 纹理 23.7MiB 的 `memcpy` |
+| GPU 上传 + 首帧 | 约 21ms | 纹理上传、渲染与提交；与 5.1 的标记偏移同量级但成因不同 |
+| 目录枚举 | 23–31ms | 固定开销，与图片大小无关 |
+
+启示：单遍 `Gdk.PixbufLoader` 可同时消除"探测解码"与部分二次解码；用 owner GBytes 可消除 23.7MiB 复制；两者都不改变公开契约。
+
+### 5.3 内存与分配器
+
+- 浏览后常驻内存存在约 **70MiB 的平台（plateau）**，主因是 glibc 的动态 mmap 阈值把已释放的大块堆保留在进程内，RSS 不随图片释放而回落。
+- `mallopt(M_MMAP_THRESHOLD, 4MiB)` 后，连续浏览 21 张图片的 plateau 由 **218MiB 降至 145MiB**，且曲线保持平坦。本轮（2026-12-03）同口径复测 `RssAnon` 约 43.0MiB、`VmRSS` 约 158.7MiB；后者较高的部分来自本机 `RssFile` 映射偏移（约 112.8MiB），非堆增长。
+- `MALLOC_ARENA_MAX` 只降低 `VmSize`，不改变 RSS plateau，故不采用。
+- 周期性 `malloc_trim()` 能回收内存但引入可见停顿，故不采用。
+- 4K 图片在 CPU 后端驻留 **23.7MiB** 是 GTK 的设计行为：`gdkmemorytexture.c` 持有 `GBytes` 直到 texture dispose，不是泄漏。
+- Arch 上 gdk-pixbuf 经 glycin loader 子进程解码，该子进程另占约 **12MiB**，不计入本进程 RSS。
+
+启示：内存指标应区分"纹理驻留"与"分配器保留"；S1 只处理后者，不应以 `malloc_trim` 换取停顿。
+
+### 5.4 渲染器对比
+
+| 渲染器 | 启动 | RSS | 结论 |
+| --- | --- | --- | --- |
+| Vulkan（GTK 默认） | 100ms | 144MiB | 本机最均衡，保留默认 |
+| OpenGL | 相近 | 231MiB | RSS 明显更差 |
+| Cairo | 更快 | — | 缩放走 CPU，不适合本项目的连续缩放 |
+
+启示：不设置 `GSK_RENDERER`，交由 GTK 按平台选择；性能优化集中在解码、内存与绘制时机，而非替换渲染器。
+
+### 5.5 本期优化落地（S1–S4）
+
+| 编号 | 措施 | 收益（含本期实测） |
+| --- | --- | --- |
+| S1 | `mallopt(M_MMAP_THRESHOLD, 4MiB)` | 连览堆占用不再随张数抬升；本轮 21 张 4K 的 `RssAnon` 稳定在约 43.0MiB，`VmRSS` 稳定在约 158.7MiB（其中约 112.8MiB 为本机 `RssFile` 映射偏移） |
+| S2 | `Gdk.PixbufLoader` 单遍 `write`/`close` | 去掉探测解码与二次解码 |
+| S3 | owner GBytes（`GLib.Bytes.new_with_owner`） | 省去 23.7MiB 复制（13–16ms） |
+| S4 | `Gdk.FrameClock.after_paint` 作为 "image painted" 标记 | 修正测量口径约 21ms |
+
+端到端实测（2026-12-03，Release 构建，`image painted` 口径，N=10 + 预热，取中位数 / P90）：
+
+| 场景 | 修正基线 | 优化后实测 | 变化 |
+| --- | --- | --- | --- |
+| 4K JPEG | 263ms | **214.9 / 218.8ms** | −18% |
+| 4K PNG | 336ms | **255.4 / 262.2ms** | −24% |
+| 4K 16bit PNG | 423ms | **294.2 / 309.0ms** | −30% |
+| 导航（21 张 4K） | 76ms | **60.0 / 65.9ms**（N=20） | −21% |
+
+结论：S1–S4 均达到或优于预期区间；导航实测 60.0ms 与预期 60ms 一致。
+
+### 5.6 未来项与否决
+
+| 项 | 评估 | 处置 |
+| --- | --- | --- |
+| dmabuf / GPU-only 纹理 | 可避免 CPU 侧 23.7MiB 驻留，但依赖渲染器与 dmabuf 路径 | 未来 |
+| glycin 直接后端 | 格式覆盖与沙箱更好，但增加子进程与集成复杂度 | 未来（scoped 回退） |
+| 渐进纹理 | 先低清后高清可改善感知延迟，但需双纹理与额外状态 | 未来 |
+| S5 解码与目录枚举并发 | 打开路径可再省约 20–30ms，但需状态机重构与取消/错误顺序回归 | 本期不做 |
+| S6 相邻图预取 | 预取 Texture 违反 NFR-04；预取 Pixbuf 约 +24MiB 仅省约 33ms | 默认不做；若未来做须为可选开关、默认关，并修订 NFR-04 |
+
+### 5.7 来源
+
+- `mallopt(3)`（`M_MMAP_THRESHOLD`、`MALLOC_ARENA_MAX`）：<https://man7.org/linux/man-pages/man3/mallopt.3.html>
+- GTK 运行环境与 `GSK_RENDERER`：<https://docs.gtk.org/gtk4/running.html>
+- `gdkmemorytexture.c`（gtk-4-24，GBytes 生命周期）：<https://github.com/GNOME/gtk/blob/gtk-4-24/gdk/gdkmemorytexture.c>
+- `Gdk.MemoryTexture` 文档：<https://docs.gtk.org/gdk4/class.MemoryTexture.html>
+- gdk-pixbuf NEWS（loader 与弃用记录）：<https://gitlab.gnome.org/GNOME/gdk-pixbuf/-/blob/master/NEWS>
+- glycin README（沙箱 loader）：<https://gitlab.gnome.org/GNOME/glycin>
+- GNOME Loupe：<https://gitlab.gnome.org/GNOME/loupe>
+- vipsdisp：<https://github.com/libvips/vipsdisp>
+- GTK 新渲染器（Vulkan / NGL）：<https://blogs.gnome.org/gtk/2024/01/28/new-renderers-for-gtk/>
+
+## 6. 风险与待验证项
 
 | 项 | 风险 | 处置 |
 | --- | --- | --- |

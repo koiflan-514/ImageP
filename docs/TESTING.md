@@ -245,10 +245,13 @@ L2 必须在**真实 Wayland 会话**（基准为 niri）中执行。X11 或 XWa
 - 基准环境：CachyOS、SSD、niri Wayland、无调试器、无其他重负载进程。
 - 关闭不必要的后台程序；测量前等待系统稳定。
 - 每项至少运行 10 次（NFR-01/02 取中位数或 P90），记录原始值。
-- 测量脚本依赖应用输出的 debug 标记。建议实现提供：
-  - `startup: first frame`：窗口首帧绘制完成后输出；
-  - `image ready`：图片首帧绘制完成后输出。
-  若当前实现没有这些标记，应在测量记录中注明替代方法（录屏逐帧/秒表），
+- 测量脚本依赖应用输出的 debug 标记。应用提供：
+  - `startup: first frame`：窗口首帧绘制完成后输出（P-01 正式口径）；
+  - `image painted`：图片首帧完成绘制后输出（`FrameClock.after_paint` 一次性
+    回调，受 `G_MESSAGES_DEBUG` 门控；P-02 正式口径）；
+  - `image ready`：图片解码完成、进入绘制前输出（仅作参考，不是 P-02 验收
+    口径）。
+  若当前实现没有上述标记，应在测量记录中注明替代方法（录屏逐帧/秒表），
   或先补充日志（属于可测试性改进）。
 
 ### 3.2 测量脚本
@@ -306,16 +309,44 @@ done 2>&1 | sort -n
 
 #### P-02 4K JPEG 打开到显示
 
+P-02 的**正式口径为 after-paint**：等待 `image painted` 标记。该标记由
+`FrameClock.after_paint` 一次性回调产生，位于实际绘制之后。此前的
+`image ready` 基于 `add_tick_callback`，发生在绘制前，4K JPEG 会少计约
+21 ms，不得用作验收口径。
+
 准备 `4k.jpg`（3840×2160，≤ 5 MB，本地 SSD）：
 
 ```bash
 hyperfine --warmup 1 --runs 10 --export-json /tmp/imagep-p02.json \
-    '/tmp/imagep-wait-log.sh "image ready" ./build-release/src/imagep 4k.jpg'
+    '/tmp/imagep-wait-log.sh "image painted" ./build-release/src/imagep 4k.jpg'
 # P90：10 次排序后的第 9 个值（0 基下标 8）
 jq -r '.results[0].times | sort | .[8]' /tmp/imagep-p02.json
 ```
 
-- 通过标准：P90 **< 1 s**（10 次测量中第 9 个值）。
+参考测量（旧 tick 口径，**不计入验收**）：
+
+```bash
+hyperfine --warmup 1 --runs 10 --export-json /tmp/imagep-p02-tick.json \
+    '/tmp/imagep-wait-log.sh "image ready" ./build-release/src/imagep 4k.jpg'
+```
+
+- 通过标准：P90 **< 1 s**（10 次测量中第 9 个值），口径为 `image painted`。
+- 旧基线（以 4K JPEG 247 ms 为代表）为 tick 口径，不可与 after-paint 直接
+  比较。after-paint 修正基线（2026-12 调研实测）与本期优化后实测（2026-12-03，
+  Release 构建，`image painted` 口径，N=10 + 1 次预热）如下：
+
+| 场景 | 旧 tick 口径 | after-paint 修正基线 | 优化后实测（中位数 / P90） |
+| --- | --- | --- | --- |
+| 4K JPEG | 247 ms | 约 263 ms | **214.9 ms / 218.8 ms** |
+| 4K PNG | — | 约 336 ms | **255.4 ms / 262.2 ms** |
+| 4K 16bit PNG | — | 约 423 ms | **294.2 ms / 309.0 ms** |
+
+- 导航（21 张 4K JPEG 连览，`image painted` 口径，N=20 次切换）：中位数
+  **60.0 ms**、P90 **65.9 ms**（优化前基线约 76 ms）。
+- 复测命令与原始数据：见 `/tmp/opencode/perf/afterpaint_open.py`、
+  `/tmp/opencode/perf/afterpaint_nav.py`；本轮脚本以进程启动到 stderr 出现
+  `image painted` 行计时，导航通过 GApplication D-Bus `next` action 触发。
+
 - 记录解码线程与主线程行为：切换图片时旧请求应被取消，不出现重复纹理。
 
 #### P-03 空闲 CPU
@@ -371,16 +402,27 @@ ps -o rss= -p "$pid"   # 单位 KiB
 步骤：
 
 1. 打开 4K 图片 A，记录 RSS。
-2. 在同目录连续按 `→` 浏览 20 张图片，每次切换后记录 RSS。
+2. 在同目录连续按 `→` 浏览 21 张图片，每次切换后记录 RSS。
 3. 回到 A，再记录 RSS。
 4. 观察 RSS 是否随浏览张数线性增长。
 
 通过标准：
 
 - 仅当前一张全分辨率纹理驻留；切换后旧纹理释放，无历史缓存。
-- 浏览 20 张后 RSS 不呈线性增长；返回 A 后 RSS 回落到接近首次打开 A 的水平
+- 落地 `mallopt (M_MMAP_THRESHOLD, 4 MiB)` 后，21 张 4K 连览的 RSS 应保持
+  平坦；旧基线 218–242 MiB 主要是 glibc 堆保留，不代表活跃占用。本期实测
+  （2026-12-03，Release，21 张 4K JPEG）：`RssAnon` 由 42.6 MiB 稳定在
+  43.0 MiB，`VmRSS` 由 158.3 MiB 稳定在 158.7 MiB，全程无随张数增长的
+  抬升。`VmRSS` 中约 112.8 MiB 为本机 `RssFile`（映射的库与驱动，随机器
+  而变）；跨机器比较应优先看 `RssAnon`。
+- 浏览 21 张后 RSS 不呈线性增长；返回 A 后 RSS 回落到接近首次打开 A 的水平
   （允许分配器保留带来的小幅波动）。
-- 稳态内存大致符合 `4 × W × H` 字节 + 固定 UI 开销；4K 纹理约 33 MB。
+- MemoryTexture 的 CPU 后端驻留（4K RGB 约 23.7 MiB）属于 GTK 设计，计入
+  imagep 稳态 RSS。
+- 稳态 RSS 包含 MemoryTexture CPU 后端驻留、固定 UI 与堆开销；GPU/合成器侧
+  纹理占用不在 imagep RSS 内。
+- glycin loader 子进程（约 12 MiB）不计入 imagep 进程 RSS；如需系统总占用，
+  应另行测量并注明。
 - 超大图（> 200 MP）内存不足时按 SPEC FR-10 提示并保持进程存活。
 - 注意：RSS 不包含全部 GPU 纹理占用；必要时结合 `valgrind --tool=massif`
   （仅 debug 构建）检查 CPU 侧泄漏，GPU 侧以代码审查与 RSS 趋势综合判断。
@@ -397,9 +439,13 @@ ps -o rss= -p "$pid"   # 单位 KiB
 | 指标 | 阈值 | 原始测量值（10 次） | 中位数 / P90 | 结论 |
 | --- | --- | --- | --- | --- |
 | P-01 冷启动 | < 500 ms（中位数） |  |  |  |
-| P-02 4K 打开到显示 | < 1 s（P90） |  |  |  |
+| P-02 4K 打开到显示（after-paint） | < 1 s（P90） |  |  |  |
 | P-03 空闲 CPU | < 1%（60 s 平均） |  |  |  |
-| P-04 内存 / 纹理驻留 | 不随张数线性增长 |  |  |  |
+| P-04 内存 / 纹理驻留 | 21 张 4K plateau 约 145 MiB 且平坦；不随张数线性增长 |  |  |  |
+
+P-02 记录必须注明使用 `image painted`（after-paint）口径；`image ready`（tick）
+仅作参考，不得作为验收数据。P-04 若包含优化前后对照，应分别记录 glibc
+`M_MMAP_THRESHOLD` 设置及 glycin 子进程是否计入系统总占用。
 
 环境记录：
 

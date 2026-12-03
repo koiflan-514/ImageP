@@ -77,6 +77,9 @@ public class LoadResult : GLib.Object {
  */
 public class ImageLoader : GLib.Object {
 
+    /** 流式解码每次从文件读取的字节数。 */
+    private const size_t CHUNK_SIZE = 64 * 1024;
+
     /** 请求的源文件、取消状态与解码产物。 */
     private class Request : GLib.Object {
         /* 请求状态只由同一文件内的 ImageLoader 读写；嵌套类型不对外可见。 */
@@ -86,6 +89,8 @@ public class ImageLoader : GLib.Object {
         internal GLib.Cancellable internal_cancellable;
 
         internal Gdk.Pixbuf? pixbuf;
+        /* get_pixbuf() 返回 unowned 引用；loader 必须持有到纹理创建完成。 */
+        internal Gdk.PixbufLoader? pixbuf_loader;
         internal string format_name;
         internal int width;
         internal int height;
@@ -100,6 +105,7 @@ public class ImageLoader : GLib.Object {
             this.caller_cancellable = caller_cancellable;
             this.internal_cancellable = new GLib.Cancellable ();
             this.pixbuf = null;
+            this.pixbuf_loader = null;
             this.format_name = "";
             this.width = 0;
             this.height = 0;
@@ -215,6 +221,7 @@ public class ImageLoader : GLib.Object {
 
         Gdk.Texture texture = ImageP.ImageLoader.texture_from_pixbuf (request.pixbuf);
         request.pixbuf = null;
+        request.pixbuf_loader = null;
 
         if (request.is_cancelled () || request.generation != this.latest_generation) {
             throw new ImageP.LoaderError.CANCELLED ("load cancelled before delivery");
@@ -328,37 +335,78 @@ public class ImageLoader : GLib.Object {
             return;
         }
 
-        int probed_width;
-        int probed_height;
-        unowned Gdk.PixbufFormat? format = Gdk.Pixbuf.get_file_info (
-            path, out probed_width, out probed_height);
+        GLib.FileInputStream input;
+        try {
+            input = request.file.read (request.internal_cancellable);
+        } catch (GLib.Error e) {
+            request.fail (this.map_io_code (e, request), e.message);
+            return;
+        }
+
+        var loader = new Gdk.PixbufLoader ();
+
+        this.decode_stream (request, loader, input);
+        ImageP.ImageLoader.close_quietly (input);
+
+        if (request.error_code >= 0) {
+            return;
+        }
 
         if (request.is_cancelled ()) {
             request.fail (ImageP.LoaderError.CANCELLED, "load cancelled");
             return;
         }
 
-        if (format == null) {
-            if (ImageP.ImageLoader.is_supported (request.file)) {
-                request.fail (ImageP.LoaderError.DECODE,
-                              "unrecognised or damaged image data");
-            } else {
-                request.fail (ImageP.LoaderError.UNSUPPORTED_FORMAT,
-                              "unsupported image format");
-            }
+        unowned Gdk.Pixbuf? pixbuf = loader.get_pixbuf ();
+        unowned Gdk.PixbufFormat? format = loader.get_format ();
+        if (pixbuf == null || format == null) {
+            request.fail (this.classify_unknown_format (request),
+                          "unrecognised or damaged image data");
             return;
         }
 
         request.format_name = format.get_name ();
-        request.width = probed_width;
-        request.height = probed_height;
+        request.width = pixbuf.get_width ();
+        request.height = pixbuf.get_height ();
+        /* get_pixbuf() 是 unowned，loader 须活到主线程完成纹理包装。 */
+        request.pixbuf = pixbuf;
+        request.pixbuf_loader = loader;
+    }
 
-        Gdk.Pixbuf pixbuf;
-        try {
-            pixbuf = new Gdk.Pixbuf.from_file (path);
-        } catch (GLib.Error e) {
-            request.fail (this.map_decode_code (e, request), e.message);
-            return;
+    /**
+     * 流式解码全部文件内容到 loader。
+     *
+     * 所有错误都写入 request，不向调用方抛出；每 64 KiB 检查一次取消，
+     * 命中后立即返回，不等待剩余数据。
+     */
+    private void decode_stream (ImageP.ImageLoader.Request request,
+                                Gdk.PixbufLoader loader,
+                                GLib.InputStream input) {
+        while (true) {
+            if (request.is_cancelled ()) {
+                request.fail (ImageP.LoaderError.CANCELLED, "load cancelled");
+                return;
+            }
+
+            GLib.Bytes? chunk = null;
+            try {
+                chunk = input.read_bytes (ImageP.ImageLoader.CHUNK_SIZE,
+                                          request.internal_cancellable);
+            } catch (GLib.Error e) {
+                request.fail (this.map_io_code (e, request), e.message);
+                return;
+            }
+
+            if (chunk == null || chunk.get_size () == 0) {
+                break;
+            }
+
+            try {
+                loader.write_bytes ((!) chunk);
+            } catch (GLib.Error e) {
+                request.fail (this.map_stream_code (e, request), e.message);
+                return;
+            }
         }
 
         if (request.is_cancelled ()) {
@@ -366,9 +414,20 @@ public class ImageLoader : GLib.Object {
             return;
         }
 
-        request.pixbuf = pixbuf;
-        request.width = pixbuf.get_width ();
-        request.height = pixbuf.get_height ();
+        try {
+            loader.close ();
+        } catch (GLib.Error e) {
+            request.fail (this.map_stream_code (e, request), e.message);
+        }
+    }
+
+    private static void close_quietly (GLib.InputStream stream) {
+        /* 读端关闭失败只影响 IO 资源，不影响已完成的解码结果。 */
+        try {
+            stream.close (null);
+        } catch (GLib.Error e) {
+            /* 忽略读端关闭失败。 */
+        }
     }
 
     private int map_io_code (GLib.Error cause, ImageP.ImageLoader.Request request) {
@@ -379,7 +438,7 @@ public class ImageLoader : GLib.Object {
         return ImageP.LoaderError.IO;
     }
 
-    private int map_decode_code (GLib.Error cause,
+    private int map_stream_code (GLib.Error cause,
                                  ImageP.ImageLoader.Request request) {
         if (request.is_cancelled () || cause is GLib.IOError.CANCELLED) {
             return ImageP.LoaderError.CANCELLED;
@@ -389,7 +448,19 @@ public class ImageLoader : GLib.Object {
             return ImageP.LoaderError.IO;
         }
 
-        return ImageP.LoaderError.DECODE;
+        /*
+         * PixbufLoader 对“格式不认识”与“数据损坏”都会报错；沿用原契约的
+         * 判定方式：扩展名/MIME 受支持时视为损坏，否则视为不支持的格式。
+         */
+        return ImageP.ImageLoader.is_supported (request.file)
+            ? ImageP.LoaderError.DECODE
+            : ImageP.LoaderError.UNSUPPORTED_FORMAT;
+    }
+
+    private int classify_unknown_format (ImageP.ImageLoader.Request request) {
+        return ImageP.ImageLoader.is_supported (request.file)
+            ? ImageP.LoaderError.DECODE
+            : ImageP.LoaderError.UNSUPPORTED_FORMAT;
     }
 
     /**
@@ -403,7 +474,12 @@ public class ImageLoader : GLib.Object {
             ? Gdk.MemoryFormat.R8G8B8A8
             : Gdk.MemoryFormat.R8G8B8;
         unowned uint8[] pixels = pixbuf.get_pixels_with_length ();
-        var bytes = new GLib.Bytes (pixels);
+        /*
+         * new_with_owner 让 GBytes 直接引用 Pixbuf 的像素并持有 pixbuf 引用，
+         * 避免把约 24 MiB 的 4K 像素缓冲再复制一份；GBytes 存活期间像素不会
+         * 悬空，纹理仍只在主线程创建。
+         */
+        var bytes = GLib.Bytes.new_with_owner (pixels, pixbuf);
         return new Gdk.MemoryTexture (pixbuf.get_width (), pixbuf.get_height (),
                                       format, bytes, pixbuf.get_rowstride ());
     }

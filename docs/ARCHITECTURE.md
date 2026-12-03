@@ -300,12 +300,12 @@ namespace ImageP {
 
 语义要求：
 
-- `load()` 的同步段只做参数校验与请求入队；解码与元数据读取在工作线程完成。工作线程产出 `Gdk.Pixbuf` 后，由主线程用 `Gdk.MemoryTexture` 包装为 `Gdk.Texture`：像素字节 + `rowstride` + 格式（按通道数取 `Gdk.MemoryFormat.R8G8B8` 或 `R8G8B8A8`，alpha 为非预乘的直通值）。像素字节须由 `GLib.Bytes` 独立持有（必要时复制），不得在 `Gdk.Pixbuf` 释放后悬空。**禁用 `Gdk.Texture` 的旧 `Gdk.Pixbuf` 构造入口**（自 GTK 4.20 起弃用）；纹理只在主线程创建。
-- 同一 `ImageLoader` 实例内部**串行**处理请求（最多一个解码线程、一个解码缓冲）。新请求到达时：取消旧 `Cancellable` → 标记旧请求代号失效 → 旧解码返回后丢弃结果 → 启动新请求。`Gdk.Pixbuf.from_file` 不可中断，因此取消的语义是"结果丢弃"，等待上限为一次解码耗时；UI 不阻塞。
-- 必须先通过 `Gdk.Pixbuf.get_file_info()` 或等价探测获得格式/宽高；探测失败映射为 `UNSUPPORTED_FORMAT`（格式不认识）或 `DECODE`（识别但数据损坏）。
+- `load()` 的同步段只做参数校验与请求入队；解码与元数据读取在工作线程完成。工作线程产出 `Gdk.Pixbuf` 后，由主线程用 `Gdk.MemoryTexture` 包装为 `Gdk.Texture`：像素字节 + `rowstride` + 格式（按通道数取 `Gdk.MemoryFormat.R8G8B8` 或 `R8G8B8A8`，alpha 为非预乘的直通值）。像素字节的生命周期由 `GLib.Bytes` 保证覆盖 `Gdk.Texture`：可复制为独立缓冲，也可用 `GLib.Bytes.new_with_owner` 通过 owner/free-func 持有 `Gdk.Pixbuf` 引用（GBytes 存活到 Texture 释放即可），**无需强制独立缓冲复制**。**禁用 `Gdk.Texture` 的旧 `Gdk.Pixbuf` 构造入口**（自 GTK 4.20 起弃用）；纹理只在主线程创建。
+- 同一 `ImageLoader` 实例内部**串行**处理请求（最多一个解码线程、一个解码缓冲）。新请求到达时：取消旧 `Cancellable` → 标记旧请求代号失效 → 旧解码返回后丢弃结果 → 启动新请求。单次 `Gdk.Pixbuf.from_file` 或 `Gdk.PixbufLoader` 的 `write`/`close` 调用不可中断，因此取消的语义是"结果丢弃"，等待上限为一次解码耗时；UI 不阻塞。
+- 格式/尺寸探测允许两条等价路径：`Gdk.Pixbuf.get_file_info()` + `Gdk.Pixbuf.from_file()` 的两遍路径；或 `Gdk.PixbufLoader` 流式 `write()` / `close()` 的单遍路径，同时完成探测与解码。两条路径产出的 `LoadResult` 语义相同；`UNSUPPORTED_FORMAT` / `DECODE` 归一化与取消语义不因路径而变。
 - 文件字节数通过 `Gio.File.query_info("standard::size")` 获取；读取失败映射 `IO`。底层 `GError` 必须在加载器内部转换为 `LoaderError`，不向上抛 `GLib.IOError`。**取消是唯一例外**：受 Vala async/GTask 机制影响，取消可能以 `ImageP.LoaderError.CANCELLED` 或 `GLib.IOError.CANCELLED` 任一形式到达调用方；调用方必须把两者都按静默取消处理。加载器不得重置或修改调用方传入的 `Cancellable` 的状态；调用方应以 `GLib.Error` 兜底捕获，并区分上述两种取消形式。
 - 取消检查点：入队前、解码前、解码后、交付前。任一点命中即抛 `LoaderError.CANCELLED`（或返回前静默丢弃，由调用方统一按取消处理）；若取消经 async/GTask 机制透传，则以 `GLib.IOError.CANCELLED` 到达。两种形式均不得触发 toast。
-- 返回前不得持有 `Gdk.Pixbuf` 引用；`LoadResult` 只持有 `Gdk.Texture` 与元数据。
+- 返回前不得**直接**持有 `Gdk.Pixbuf` 引用；`LoadResult` 只暴露 `Gdk.Texture` 与元数据（Texture 的 GBytes 可经 owner/free-func 间接持有 Pixbuf，见上）。
 
 ### 4.6 `src/image-list.vala`
 
@@ -387,7 +387,7 @@ sequenceDiagram
     L-->>W: current_file, current_index, count
     W->>W: 状态条更新 文件名 + i/N
     W->>D: await load(current_file, c)
-    D->>D: 工作线程: get_file_info → Pixbuf.from_file
+    D->>D: 工作线程: PixbufLoader 单遍解码（或 get_file_info → from_file）
     D->>D: 主线程: Gdk.MemoryTexture 包装（R8G8B8/R8G8B8A8）
     D-->>W: LoadResult
     W->>V: texture = result.texture（同步：zoom/zoom_mode 不变，平移归零）
@@ -465,7 +465,7 @@ ORIGINAL ──(任意相对缩放)──▶ FREE
 | 工作 | 执行线程 | 约束 |
 | --- | --- | --- |
 | GTK 控件创建/更新、`Gdk.MemoryTexture` 构造、`snapshot` | 主线程 | 唯一允许触碰 GTK 的线程；所有 `Gdk.Texture` 只在此创建 |
-| `Gdk.Pixbuf.from_file`、`get_file_info`、文件大小读取 | 工作线程 | 不得触碰任何 GTK/GObject UI 对象 |
+| `Gdk.Pixbuf.from_file` 或 `Gdk.PixbufLoader` 流式解码（`write`/`close`，含格式/尺寸探测）、文件大小读取 | 工作线程 | 不得触碰任何 GTK/GObject UI 对象 |
 | 目录枚举 | 主线程发起，Gio 内部线程完成 | 回调经主循环回到主线程 |
 | 排序/过滤 | 主线程回调 | 仅内存操作，O(n log n) |
 
@@ -602,6 +602,8 @@ vala_args: ['--pkg=gtk4-wayland', '--pkg=wayland-client']
 | 允许 FIT 放大 | 已提供 `ImageView.allow_upscale` | 默认 `false` |
 | 持久化窗口状态 | 在 `Window` 内接入 GSettings，不影响其他模块 | 不持久化 |
 | 目录实时监控 | `ImageList` 内部增加 `Gio.FileMonitor`，复用 `changed()` 信号 | 不监控 |
+| 解码与目录枚举并发 | 把打开流程重构为可并发的状态机，使解码与目录枚举重叠执行 | 本期不做：预计仅再省约 20–30ms，且需状态机重构与取消/错误顺序回归 |
+| 相邻图预取 | 仅作可选开关、默认关闭；预取 Texture 违反 NFR-04，预取 Pixbuf 约 +24 MiB 仅省约 33ms；若启用须修订 NFR-04 | 不做（默认关） |
 
 扩展的硬约束：不得改变 `ImageList` / `ImageLoader` / `ImageView` 的既有公开签名与信号语义；新增能力以新方法/新属性追加，或以内部实现替换。
 

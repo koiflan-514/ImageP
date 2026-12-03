@@ -81,6 +81,10 @@ public class Window : Adw.ApplicationWindow {
     private GLib.Cancellable? cancellable = null;
     private bool is_closed = false;
 
+    /* 等待 "image painted" 标记的一次性 after_paint 订阅。 */
+    private Gdk.FrameClock? paint_clock = null;
+    private ulong paint_handler = 0;
+
     /**
      * 创建主窗口并组装控件树。
      *
@@ -114,7 +118,36 @@ public class Window : Adw.ApplicationWindow {
 
     private bool on_image_frame (Gtk.Widget widget, Gdk.FrameClock frame_clock) {
         ImageP.Window.emit_benchmark_marker ("image ready");
+        /* "image ready" 发生在 tick 阶段；真实上屏要等同一帧的 after_paint。 */
+        this.watch_after_paint (frame_clock);
         return false;
+    }
+
+    /**
+     * 订阅下一帧的 after_paint，输出一次性 "image painted" 标记。
+     *
+     * after_paint 在绘制提交后发出，是比 tick 阶段更接近真实上屏的口径。
+     * 同一时刻只保留一个订阅；连续导航时后一帧会替换前一帧未触发的订阅。
+     */
+    private void watch_after_paint (Gdk.FrameClock frame_clock) {
+        this.clear_after_paint ();
+
+        this.paint_clock = frame_clock;
+        this.paint_handler = frame_clock.after_paint.connect (this.on_image_paint);
+    }
+
+    private void on_image_paint () {
+        this.clear_after_paint ();
+        ImageP.Window.emit_benchmark_marker ("image painted");
+    }
+
+    private void clear_after_paint () {
+        if (this.paint_clock != null && this.paint_handler != 0) {
+            this.paint_clock.disconnect (this.paint_handler);
+        }
+
+        this.paint_clock = null;
+        this.paint_handler = 0;
     }
 
     /**
@@ -844,6 +877,7 @@ public class Window : Adw.ApplicationWindow {
 
     private bool on_close_request () {
         this.is_closed = true;
+        this.clear_after_paint ();
         this.cancel_pending ();
         return false;
     }

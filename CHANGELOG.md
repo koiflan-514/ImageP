@@ -15,11 +15,23 @@
   gdk-pixbuf（Arch 上经 glycin 后端）提供，`src/` 源码零改动。
 - 动画格式（GIF、动画 WebP、动画 AVIF）仅显示静态首帧；动图逐帧播放
   仍为非目标。
+- 单遍流式解码：`ImageLoader` 改用 `Gdk.PixbufLoader` 逐块 `write` 后
+  `close`，消除 `Gdk.Pixbuf.get_file_info()` 的探测解码与随后
+  `from_file()` 的二次解码。
+- owner GBytes 零拷贝纹理：`GLib.Bytes.new_with_owner` 直接引用 Pixbuf
+  像素，省去 4K 图像约 23.7 MiB 的像素复制。
+- glibc 分配器调优：启动时执行 `mallopt(M_MMAP_THRESHOLD, 4 MiB)`，
+  连续浏览多张大图时堆保留与 RSS 平台期显著下降。
+- 新增 `image painted` 计时标记（`Gdk.FrameClock.after_paint` 一次性
+  回调），作为 L3 性能验收的正式口径。
 
 ### Changed
 
 - 许可证由 MIT 变更为 GPL-3.0-or-later（GNU 通用公共许可证第 3 版或
   任何更新版本）。
+- 性能实测（Release、`image painted` 口径）：4K JPEG 263 → 214.9 ms，
+  4K PNG 336 → 255.4 ms，4K 16bit PNG 423 → 294.2 ms，21 张 4K 导航
+  76 → 60.0 ms；21 张连览 `RssAnon` 稳定在约 43.0 MiB。
 
 ### Known Limitations
 
